@@ -6,9 +6,9 @@ Independent APM case study for IIM Bangalore. The baseline is illustrative. No a
 
 ## Run
 
-Use Node.js 22.14+ or 24 and npm. Run `npm ci`, then `npm run dev`. Open http://localhost:3000. No API keys, accounts, environment files, remote database or exchange are needed. The app uses a local dictionary, memory cache and simulated auctions. Browser storage records tour completion only. Reloading clears the session.
+Use Node.js 22.14+ or 24 and npm. Run `npm ci`, then `npm run dev`. Open http://localhost:3000. No API keys, accounts, environment files, remote database or exchange are needed. The app uses a local dictionary, memory cache and simulated auctions. Reloading clears the session.
 
-First-time viewers see a five-step guided tour. Scroll through the article to compare the same paragraphs and ads side by side. Each explanation shows the section scores and expected CPM when both campaigns are available. Hover over, focus or tap the info button for context, intent, suitability, targeting score, cache and latency. Open Decision details for both auctions and request previews.
+The five-step guided tour opens on every simulator visit and reload. Dismiss it to resume your current scenario. Scroll through the article to compare the same paragraphs and ads side by side. Each explanation shows the section scores and expected CPM when both campaigns are available. Hover over, focus or tap the info button for context, intent, suitability, targeting score, cache and latency. Open Decision details for both auctions and request previews.
 
 ## Build and deploy
 

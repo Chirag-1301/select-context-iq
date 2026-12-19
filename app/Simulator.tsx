@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { article, articles, examples, scenarios } from "../data";
 import { Decision } from "../engine";
-import { set, useDecision, useStore, choose, startTour } from "./store";
+import { set, useDecision, choose, startTour, endTour } from "./store";
 import { Auction, Background, Cache, Fold, Modal, Request } from "./controls";
 import { Hero } from "./App";
 type Winner = Decision["winner"];
@@ -364,6 +364,11 @@ function Passage({
         <small>{d.hybrid ? "Hybrid targeting" : "Page-level targeting"}</small>
         <h3>{d.section.name}</h3>
         <p>{parts.map((v, i) => (i % 2 ? <mark key={i}>{v}</mark> : v))}</p>
+        <div className="articleLines" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </div>
       </div>
       <div className="banner">
         <div className="adlabel">ADVERTISEMENT · SIMULATED</div>
@@ -447,14 +452,7 @@ export default function Simulator() {
   const { page } = pairs[slot];
   const [detail, inspect] = useState<number | null>(null);
   useEffect(() => {
-    if (!useStore.getState().seen) {
-      set({ seen: true });
-      let first = true;
-      try {
-        first = !localStorage.getItem("iq-tour-v3");
-      } catch {}
-      if (first && a === articles[0] && slot === 1) startTour();
-    }
+    startTour();
   }, []);
   useEffect(() => {
     R(false);
@@ -661,7 +659,7 @@ function Tour({ step }: { step: number }) {
   const [r, R] = useState({ left: 0, top: 0, width: 0, height: 0 }),
     tip = useRef<HTMLDivElement>(null);
   const end = () => {
-      set({ tour: -1 });
+      endTour();
       window.scrollTo(0, 0);
     },
     next = () => (step === 4 ? end() : set({ tour: step + 1 }));
@@ -685,9 +683,6 @@ function Tour({ step }: { step: number }) {
       const b = el.getBoundingClientRect();
       R({ left: b.left, top: b.top, width: b.width, height });
     };
-    try {
-      localStorage.setItem("iq-tour-v3", "1");
-    } catch {}
     const main = document.querySelector("main")!;
     main.inert = true;
     const id = setTimeout(update, 65);

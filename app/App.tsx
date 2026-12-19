@@ -3,17 +3,16 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion, MotionConfig } from "motion/react";
 import { CirclePlay, RotateCcw, Menu, X } from "lucide-react";
-import { useStore, reset, startTour, set } from "./store";
+import { reset, startTour, endTour } from "./store";
 import Simulator from "./Simulator";
 import { Flow, Method, Performance } from "./Views";
 const paths = ["simulator", "how-it-works", "performance", "methodology"];
 export default function App({ route }: { route: string }) {
   const [menu, M] = useState(false),
     index = paths.indexOf(route);
-  const tour = useStore((s) => s.tour);
   useEffect(() => {
     M(false);
-    if (index) set({ tour: -1, auto: false });
+    if (index) endTour();
   }, [index]);
   return (
     <MotionConfig reducedMotion="user">

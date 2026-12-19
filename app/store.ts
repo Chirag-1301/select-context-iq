@@ -15,7 +15,6 @@ function initial() {
     ),
     tour: -1,
     auto: false,
-    seen: false,
     ready: false,
     tab: 0,
     phase: -1,
@@ -39,12 +38,20 @@ export function choose(a: Article) {
     phase: -1,
   });
 }
+let previous: ReturnType<typeof initial> | undefined;
 export function reset() {
-  set({ ...initial(), revision: useStore.getState().revision + 1, seen: true });
+  previous = undefined;
+  set({ ...initial(), revision: useStore.getState().revision + 1 });
 }
 export function startTour() {
-  reset();
-  set({ tour: 0 });
+  if (useStore.getState().tour >= 0) return;
+  previous = useStore.getState();
+  set({ ...initial(), tour: 0, revision: previous.revision + 1 });
+}
+export function endTour() {
+  if (previous)
+    set({ ...previous, tour: -1, revision: useStore.getState().revision + 1 });
+  previous = undefined;
 }
 export function simulate(fault: number) {
   const { a, cache: old, approved } = useStore.getState(),

@@ -39,8 +39,9 @@ const { chromium } = require("playwright"),
     assert.ok((await p.request.get(new URL(icon, url).href)).ok());
     await click("Skip tour");
     await p.reload();
-    await p.waitForTimeout(600);
-    assert.equal(await p.locator(".tip").count(), 0);
+    await p.locator(".tip").waitFor();
+    await click("Skip tour");
+    assert.equal(await p.locator(".articleLines i").count(), 18);
     const row = (i) => p.locator(".placement").nth(i);
     const winners = async (pair, index = 0) =>
       assert.deepEqual(
@@ -150,6 +151,9 @@ const { chromium } = require("playwright"),
     await click("Methodology");
     await p.locator("summary").first().click();
     await shot("methodology");
+    await click("Simulator");
+    await p.locator(".tip").waitFor();
+    await click("Skip tour");
     assert.deepEqual(errors, []);
   } finally {
     await b.close();
