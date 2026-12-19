@@ -1538,6 +1538,12 @@ main:has(.journal) .choices {
 .articleLines i:first-child {
   width: 94%;
 }
+.articleLines i:nth-child(3) {
+  width: 91%;
+}
+.articleLines i:nth-child(4) {
+  width: 97%;
+}
 .articleLines i:last-child {
   width: 62%;
 }

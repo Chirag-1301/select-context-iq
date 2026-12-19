@@ -372,8 +372,9 @@ function Passage({
           </span>
         </p>
         <div className="articleLines" aria-hidden="true">
-          <i />
-          <i />
+          {Array.from({ length: 5 }, (_, i) => (
+            <i key={i} />
+          ))}
         </div>
       </div>
       <div className="banner">

@@ -41,7 +41,17 @@ const { chromium } = require("playwright"),
     await p.reload();
     await p.locator(".tip").waitFor();
     await click("Skip tour");
-    assert.equal(await p.locator(".articleLines i, .inlineLine").count(), 18);
+    assert.deepEqual(
+      await p
+        .locator(".paragraph")
+        .evaluateAll((nodes) =>
+          nodes.map(
+            (node) =>
+              node.querySelectorAll(".articleLines i, .inlineLine").length,
+          ),
+        ),
+      [6, 6, 6, 6, 6, 6],
+    );
     const row = (i) => p.locator(".placement").nth(i);
     const winners = async (pair, index = 0) =>
       assert.deepEqual(
