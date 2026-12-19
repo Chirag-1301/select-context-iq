@@ -477,3 +477,40 @@ export function experiment(
     lift: a.rpm ? (b.rpm / a.rpm - 1) * 100 : null,
   };
 }
+
+export function summarize(pairs: { page: Decision; hybrid: Decision }[]) {
+  let switches = 0,
+    lost = 0,
+    gained = 0,
+    pageFilled = 0,
+    hybridFilled = 0;
+  for (const {
+    page: { winner: p },
+    hybrid: { winner: h },
+  } of pairs) {
+    if (p) pageFilled++;
+    if (h) hybridFilled++;
+    if (p && h && p.id !== h.id) switches++;
+    if (p && !h) lost++;
+    if (!p && h) gained++;
+  }
+  return { switches, lost, gained, pageFilled, hybridFilled };
+}
+export function fillMessage(required: number | null, current: number) {
+  if (required === null)
+    return "Requires positive request volume and hybrid eCPM.";
+  if (required > 100) return "Even full fill cannot match the control.";
+  const delta = required - current;
+  if (Math.abs(delta) < 1e-12) return "At break-even";
+  const points =
+    Math.abs(delta) < 0.005
+      ? "less than 0.005"
+      : String(+Math.abs(delta).toFixed(2));
+  return (
+    (delta > 0 ? "Fill must rise by " : "Fill can fall by ") +
+    points +
+    " percentage points to " +
+    +required.toFixed(2) +
+    "% to match the control."
+  );
+}

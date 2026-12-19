@@ -31,16 +31,19 @@ const { chromium } = require("playwright"),
       console.log(name);
     };
     await p.goto(url, { timeout: 60000 });
-    await p.locator(".tip").waitFor();
+    await p.locator(".invitation").waitFor();
     const icon = await p
       .locator('link[rel="icon"]')
       .last()
       .getAttribute("href");
     assert.ok((await p.request.get(new URL(icon, url).href)).ok());
-    await click("Skip tour");
+    await click("Explore on my own");
+    const noTour = async () => {
+      await p.waitForTimeout(450);
+      assert.equal(await p.locator(".guide,.invitation").count(), 0);
+    };
     await p.reload();
-    await p.locator(".tip").waitFor();
-    await click("Skip tour");
+    await noTour();
     assert.deepEqual(
       await p
         .locator(".paragraph")
@@ -142,52 +145,55 @@ const { chromium } = require("playwright"),
     await row(1).getByText("Decision details").click();
     await click("Auction log · 2 simulated requests");
     await p.keyboard.press("Escape");
+    await p
+      .getByText(
+        /Page-level · 0 of 3 slots filled.*Hybrid · 0 of 3 slots filled/,
+      )
+      .waitFor();
+    await click("Simulate background classification");
+    const status = async (text) =>
+      p.locator(".cachePanel").getByText(text).waitFor();
+    await status(/Cache now · v2 ready/);
+    await status(/Last request · v2 Stale/);
+    await click("Simulate next ad request");
+    await status(/Last request · v2 Hit/);
+    await winners(["Nike", "Garmin"], 1);
+    await click("Take a tour");
+    await click("Skip");
+    await noTour();
+    await row(1).getByText("Decision details").click();
+    await click("Auction log · 4 simulated requests");
+    assert.equal(await p.locator(".eventPair .note").count(), 4);
+    await p.keyboard.press("Escape");
     await click("Single-topic article");
     await winners(["Nike", "Nike"]);
     await click("Brand safety");
     await winners(["Haven", "Haven"]);
-    await click("Breaking news");
-    await winners([null, null]);
-    await click("Simulate background classification");
-    await click("Simulate next ad request");
-    await winners(["Vertex", "Vertex"]);
-    await click("Keyword ambiguity");
-    await winners(["PeakForm", null], 1);
-    await click("Review recommendation");
-    await click("Approve simulated exception");
-    await winners(["Nike", "Nike"], 1);
-
-    await winners(["Nike", "PeakForm"]);
-
-    await winners(["Nike", "Garmin"], 2);
-
-    await click("Reset exception");
-    await winners(["PeakForm", null], 1);
-    await click("Test your own article");
-    await p.locator("dialog select").selectOption("0");
-    await click("Analyse article");
-    await winners(["Aero North", "Aero North"]);
-
-    await winners(["Aero North", "Haven"], 1);
+    await p.getByText(/0 advertiser switches · 1 lost fill/).waitFor();
     await click("Reset demo");
+    await noTour();
     await winners(["Nike", "Garmin"], 1);
+    await row(2).getByText("Decision details").click();
+    await click("Integration details · Page-level");
+    await p.getByText("Run pipeline").waitFor({ timeout: 30000 });
+    assert.equal(
+      await p.getByLabel("Placement", { exact: true }).inputValue(),
+      "2",
+    );
+    await click("Ad Server Integration");
+    await shot("integration");
+    await click("Hybrid targeting");
+    await click("Targeting Logic");
+    await p.locator("input").first().fill("200");
+    assert.equal(await p.locator("input").first().inputValue(), "200");
+    await click("Recalculate auction");
     await click("Take a tour");
     await click("Next");
     await p.keyboard.press("ArrowLeft");
-    await click("Skip tour");
-    await click("Take a tour");
-    for (let i = 0; i < 4; i++) await click("Next");
-    await click("Explore simulator");
-    await click("Take a tour");
+    await p.getByText("Hybrid contextual targeting", { exact: true }).waitFor();
     await p.keyboard.press("Escape");
-    await p.locator(".tip").waitFor({ state: "hidden" });
-    await click("How it works");
-    await p.getByText("Run pipeline").waitFor({ timeout: 30000 });
-    await click("Ad Server Integration");
-    await shot("integration");
-    await click("Targeting Logic");
-    await p.locator("input").first().fill("200");
-    await click("Recalculate auction");
+    await noTour();
+    assert.match(await p.locator("input").first().inputValue(), /200/);
     await click("Reset bids");
     await click("Performance");
     await p
@@ -205,12 +211,144 @@ const { chromium } = require("playwright"),
     await p.setViewportSize({ width: 390, height: 844 });
     await shot("performance-mobile");
     await p.setViewportSize({ width: 1440, height: 900 });
-    await click("Methodology");
-    await p.locator("summary").first().click();
-    await shot("methodology");
+    await p.getByText(/Configure assumptions/).click();
+    const price = p.getByRole("textbox", { name: "Publisher eCPM" }).last();
+    await price.fill("90");
+    await p
+      .getByText(
+        "Fill must rise by 10 percentage points to 100% to match the control.",
+      )
+      .waitFor();
+    await click("Take a tour");
+    await p.locator(".guide").waitFor();
+    await click("Skip");
+    await p.getByText(/Fill must rise by 10/).waitFor();
+    await click("Base case");
+    const slider = p.getByRole("slider");
+    await slider.fill("85");
+    await p.getByText(/₹90 → ₹93.50/).waitFor();
+    await p.getByText(/Hold. Fill fell/).waitFor();
+    await slider.fill("89");
+    await p.getByText(/₹90 → ₹97.90/).waitFor();
+    await click("Take a tour");
+    for (let i = 0; i < 6; i++) await click("Next");
+    await click("Explore assumptions");
+    await p.getByText(/₹90 → ₹97.90/).waitFor();
+    assert.ok(
+      await p
+        .getByRole("textbox", { name: "Publisher eCPM" })
+        .last()
+        .isVisible(),
+    );
     await click("Simulator");
-    await p.locator(".tip").waitFor();
-    await click("Skip tour");
+    await noTour();
+    await click("Reset demo");
+    await row(1).getByText("Decision details").click();
+    await click("Auction log · 0 simulated requests");
+    await p.keyboard.press("Escape");
+    await p.goto(url + "/how-it-works/");
+    await p.getByText("Run pipeline").waitFor();
+    assert.equal(
+      await p.getByLabel("Placement", { exact: true }).inputValue(),
+      "1",
+    );
+    await p.goto(url + "/methodology/");
+    await p.waitForURL(url + "/");
+    await noTour();
+    const tourWalk = async (width, height) => {
+      await p.setViewportSize({ width, height });
+      await p.goto(url + "/?tour=1");
+      await p.locator(".guide").waitFor();
+      assert.ok(!p.url().includes("tour="));
+      const take = async (id, pattern) => {
+        const spot = p.locator(".illuminated");
+        await spot.waitFor();
+        await p.waitForTimeout(560);
+        const txt = await spot.innerText();
+        console.log(id, txt.slice(0, 90));
+        await p.screenshot({
+          path: "screenshots/tour-" + width + "-" + id + ".png",
+        });
+        assert.match(txt, pattern);
+        const a = await spot.boundingBox(),
+          b = await p.locator(".guide").boundingBox();
+        assert.ok(
+          a.y >= 0 &&
+            a.y + a.height < b.y &&
+            b.y + b.height <= height &&
+            a.x >= 0 &&
+            a.x + a.width <= width,
+        );
+        assert.ok(
+          await p.evaluate(
+            () =>
+              document
+                .querySelector(".guide")
+                .contains(document.activeElement) &&
+              [...document.querySelectorAll(".illuminated,.guide")].every(
+                (x) =>
+                  x.scrollHeight <= x.clientHeight + 1 &&
+                  x.scrollWidth <= x.clientWidth + 1,
+              ),
+          ),
+        );
+      };
+      const checks = [
+        /Nike[\s\S]*Garmin/i,
+        /40.*30.*20.*10[\s\S]*45\/100/,
+        /Aero North.*Accident/i,
+        /v1 Hit/,
+        /Rejected v1 mapping/,
+        /Hybrid · No fill[\s\S]*Page-level · No fill/,
+      ];
+      for (let i = 0; i < 6; i++) {
+        assert.ok(
+          (await p.locator(".guide").innerText())
+            .toLowerCase()
+            .includes("feature " + (i + 1) + " of 6"),
+        );
+        await take(i + 1, checks[i]);
+        if (i === 4) {
+          await click("Show recovery");
+          await take("recovery", /v2 Hit/);
+        }
+        if (i === 5) {
+          const log = await p.locator(".eventPair").innerText();
+          await click("Back");
+          await click("Show recovery");
+          await click("Next");
+          assert.equal(await p.locator(".eventPair").innerText(), log);
+        }
+        await click("Next");
+      }
+      await take("base", /₹90 → ₹99/);
+      await click("Show low fill");
+      await take("low", /₹90 → ₹85.80[\s\S]*Hold/);
+      await click(
+        width === 390 ? "Return to simulator" : "Explore assumptions",
+      );
+      await p.locator(".guide").waitFor({ state: "hidden" });
+      await p.waitForURL(width === 390 ? url + "/" : url + "/performance/");
+    };
+    await tourWalk(1440, 900);
+    await tourWalk(390, 844);
+
+    await p.reload();
+    await noTour();
+    await p.goto(url + "/simulator/");
+    await noTour();
+    await p.evaluate(() => localStorage.clear());
+    await p.reload();
+    await click("Take the 60-second tour");
+    await p.keyboard.press("Tab");
+    await p.keyboard.press("Escape");
+    await p.reload();
+    await noTour();
+    await p.goto(url + "/?tour=1");
+    await click("Skip");
+    await p.goto(url + "/performance/");
+    await p.goBack();
+    await noTour();
     assert.deepEqual(errors, []);
   } finally {
     await b.close();

@@ -1,22 +1,60 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Tour from "./Tour";
 import Link from "next/link";
 import { motion, MotionConfig } from "motion/react";
 import { CirclePlay, RotateCcw, Menu, X } from "lucide-react";
-import { reset, startTour, endTour } from "./store";
+import { reset, startTour, useStore } from "./store";
 import Simulator from "./Simulator";
-import { Flow, Method, Performance } from "./Views";
-const paths = ["simulator", "how-it-works", "performance", "methodology"];
+import { Flow, Performance } from "./Views";
+const paths = ["simulator", "performance"];
 export default function App({ route }: { route: string }) {
-  const [menu, M] = useState(false),
-    index = paths.indexOf(route);
-  useEffect(() => {
+  const [menu, M] = useState(false);
+  const router = useRouter(),
+    tour = useStore((s) => s.tour),
+    revision = useStore((s) => s.revision);
+  const [invite, show] = useState(false);
+  function dismiss() {
+    show(false);
+    try {
+      localStorage.setItem("select-tour-v2", "seen");
+    } catch {}
+  }
+  function begin() {
     M(false);
-    if (index) endTour();
-  }, [index]);
+    dismiss();
+    startTour();
+  }
+  useEffect(() => {
+    if (route === "methodology") {
+      router.replace("/" + location.search);
+      return;
+    }
+    const url = new URL(location.href);
+    if (url.searchParams.get("tour") === "1") {
+      url.searchParams.delete("tour");
+      history.replaceState(null, "", url);
+      begin();
+    } else if (useStore.getState().tour < 0) {
+      try {
+        show(!localStorage.getItem("select-tour-v2"));
+      } catch {
+        show(true);
+      }
+    }
+  }, [route, router]);
+  const view =
+    tour >= 6
+      ? "performance"
+      : tour >= 3
+        ? "how-it-works"
+        : tour >= 0
+          ? "simulator"
+          : route;
   return (
     <MotionConfig reducedMotion="user">
-      <main>
+      <main inert={tour >= 0}>
         <nav className="row between">
           <Link href="/" className="logo row">
             <i>
@@ -36,65 +74,74 @@ export default function App({ route }: { route: string }) {
             {menu ? <X /> : <Menu />}
           </button>
           <div className={"links " + (menu ? "open" : "")}>
-            {["Simulator", "How it works", "Performance", "Methodology"].map(
-              (n, i) => (
-                <Link
-                  key={n}
-                  href={i ? "/" + paths[i] : "/"}
-                  onClick={() => M(false)}
-                >
-                  {index === i && (
-                    <motion.div layoutId="active" className="active" />
-                  )}
-                  <span>{n}</span>
-                </Link>
-              ),
-            )}
+            {["Simulator", "Performance"].map((n, i) => (
+              <Link
+                key={n}
+                href={i ? "/" + paths[i] : "/"}
+                onClick={() => M(false)}
+              >
+                {(view === "performance" ? 1 : 0) === i && (
+                  <motion.div layoutId="active" className="active" />
+                )}
+                <span>{n}</span>
+              </Link>
+            ))}
           </div>
           <div className={"actions row " + (menu ? "open" : "")}>
-            <Link
-              className="tour row"
-              href="/"
-              onClick={() => {
-                M(false);
-                startTour();
-              }}
-            >
+            <button className="tour row" onClick={begin}>
               <CirclePlay />
               Take a tour
-            </Link>
-            <Link
+            </button>
+            <button
               className="row"
-              href="/"
               onClick={() => {
                 M(false);
+                dismiss();
                 reset();
+                router.push("/");
               }}
             >
-              <RotateCcw /> Reset demo
-            </Link>
+              <RotateCcw />
+              Reset demo
+            </button>
           </div>
         </nav>
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.3 }}
-        >
-          {index === 0 ? (
-            <Simulator />
-          ) : index === 1 ? (
-            <Flow />
-          ) : index === 2 ? (
+        {invite && tour < 0 && (
+          <aside className="row flex-wrap invitation">
+            <button className="purple" onClick={begin}>
+              <CirclePlay />
+              Take the 60-second tour
+            </button>
+            <button onClick={dismiss}>Explore on my own</button>
+          </aside>
+        )}
+        <div key={revision}>
+          {view === "performance" ? (
             <Performance />
+          ) : view === "how-it-works" ? (
+            <Flow />
           ) : (
-            <Method />
+            <Simulator />
           )}
-        </motion.div>
+        </div>
         <footer>
           Independent prototype · Simulated data · Illustrative brands only. No
           affiliation or endorsement.
         </footer>
+        <details>
+          <summary>Model assumptions and credits</summary>
+          <p>
+            Illustrative English dictionary scoring. Page exclusions override
+            section matches. Unverified safety withholds campaigns requiring
+            checks. Section profiles are stored above 0.35 product-vector cosine
+            distance. Profiles expire after one hour. No live requests or user
+            profiling. Independent IIM Bangalore APM case study by Chirag
+            Khandelwal. Photography from Unsplash, fonts via Fontsource. See
+            repository for asset credits.
+          </p>
+        </details>
       </main>
+      {tour >= 0 && <Tour step={tour} route={route} />}
     </MotionConfig>
   );
 }

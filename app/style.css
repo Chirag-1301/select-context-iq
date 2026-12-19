@@ -76,8 +76,7 @@ nav {
   grid-template-columns: repeat(3, 7px);
   gap: 2px;
 }
-.logo em,
-.tip i {
+.logo em {
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -86,8 +85,7 @@ nav {
 .logo em:first-child {
   color: var(--r);
 }
-.logo em:nth-child(2),
-.tip i {
+.logo em:nth-child(2) {
   color: var(--p);
 }
 .logo span {
@@ -643,7 +641,7 @@ dialog::backdrop {
   height: 100%;
   max-height: 100%;
 }
-body:has(dialog[open], .overlay) {
+body:has(dialog[open]) {
   overflow: hidden;
 }
 textarea,
@@ -657,40 +655,6 @@ input {
 }
 label {
   font-weight: 600;
-  font-size: 14px;
-}
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-}
-.spot,
-.tip {
-  position: absolute;
-  transition: all 0.4s;
-  border-radius: 20px;
-}
-.spot {
-  box-shadow: 0 0 0 300vmax #110c2e99;
-  outline: 3px solid white;
-}
-.tip {
-  background: white;
-  padding: 20px;
-  width: min(360px, 94vw);
-  outline: none;
-}
-.tip h3 {
-  margin: 10px 0;
-}
-.tip button,
-.tip a {
-  font-size: 14px;
-}
-.tip .pink {
-  padding: 10px;
-}
-.tip p {
   font-size: 14px;
 }
 @keyframes fade {
@@ -940,9 +904,6 @@ label {
   .signals > div {
     gap: 5px;
   }
-  .tip {
-    padding: 15px;
-  }
   .white {
     font-size: 13px;
   }
@@ -1086,25 +1047,6 @@ select {
     height: 154px;
   }
 }
-.overlay:before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  backdrop-filter: blur(3px);
-  clip-path: polygon(
-    0 0,
-    100% 0,
-    100% 100%,
-    0 100%,
-    0 0,
-    var(--x) var(--y),
-    var(--x) var(--bottom),
-    var(--right) var(--bottom),
-    var(--right) var(--y),
-    var(--x) var(--y),
-    0 0
-  );
-}
 .switch button {
   flex-direction: column;
   gap: 1px;
@@ -1129,9 +1071,6 @@ select {
   .switch button svg {
     display: none;
   }
-}
-body:has(.overlay) .toolbar {
-  position: static;
 }
 main:has(.journal) header {
   margin: 14px 0;
@@ -1573,5 +1512,146 @@ main:has(.journal) .choices {
 @media (min-width: 901px) {
   .path.six {
     grid-template-columns: repeat(6, 1fr);
+  }
+}
+.invitation {
+  margin: 14px 0;
+  padding: 10px 18px;
+  background: var(--l);
+  border-radius: 18px;
+  gap: 20px;
+}
+.cachePanel h3,
+.scoring h3 {
+  margin-top: 10px;
+}
+body:has(.guide) {
+  overflow: hidden;
+}
+main[inert] {
+  padding-block: 50vh;
+}
+main .illuminated {
+  position: relative;
+  z-index: 30;
+  background: white !important;
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 3px #a08afa,
+    0 0 0 200vmax #17132b99 !important;
+  overflow: auto;
+  margin-inline: auto;
+}
+.scoring.illuminated,
+.eventPair.illuminated,
+.safetyBlock.illuminated,
+.cachePanel.illuminated {
+  max-width: 720px;
+  padding: 20px;
+}
+.illuminated .note {
+  margin: 8px 0;
+  padding: 12px;
+}
+.tourPair .paragraph small {
+  display: block;
+}
+.guide {
+  position: fixed;
+  z-index: 50;
+  width: min(94%, 600px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 18px 24px;
+  background: white;
+  border-radius: 22px;
+  box-shadow: 0 14px 36px #17132b38;
+  max-height: 55dvh;
+  overflow: auto;
+}
+.guide h3 {
+  font-size: 22px;
+  line-height: 1.15;
+  margin: 6px 0;
+}
+.guide button:focus-visible {
+  outline: 2px solid var(--p);
+  outline-offset: 3px;
+}
+.guide .row:last-child {
+  gap: 12px;
+}
+.guide button {
+  font-size: 14px;
+}
+.guide .pink {
+  margin-left: auto;
+}
+input[type="range"] {
+  accent-color: var(--p);
+  padding: 0;
+}
+@media (max-width: 1030px) {
+  .tourPair .why,
+  .tourPair .articleLines,
+  .tourPair .inlineLine {
+    display: none;
+  }
+  .spread .tourPair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .spread .tourPair .copy {
+    display: grid;
+    padding: 10px;
+  }
+  .tourPair .enhanced .paragraph {
+    display: block;
+  }
+}
+@media (max-width: 710px) {
+  .guide {
+    padding: 14px;
+    font-size: 14px;
+  }
+  .guide h3 {
+    font-size: 19px;
+  }
+  .guide .pill,
+  .guide .pink {
+    padding: 8px 12px;
+  }
+  .tourPair .ad button,
+  .tourPair .watch,
+  .tourPair .ad img,
+  .tourPair .adlabel {
+    display: none;
+  }
+  .tourPair .paragraph h3 {
+    font-size: 16px;
+  }
+  .tourPair .paragraph p {
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .tourPair .paragraph small {
+    font-size: 10px;
+  }
+  .tourPair .banner .ad > div:first-child {
+    max-width: 100%;
+  }
+  .tourPair .ad {
+    margin-top: 8px;
+  }
+  .illuminated .note {
+    padding: 8px;
+  }
+  .scoring.illuminated,
+  .eventPair.illuminated {
+    padding: 12px;
+    font-size: 13px;
+  }
+  .outcome.illuminated > div[style] {
+    display: none;
   }
 }

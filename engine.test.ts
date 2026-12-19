@@ -240,3 +240,111 @@ test("slide 7 requires every guardrail, confidence and contribution", () => {
   assert.equal(experiment(1e6, control, stress).added, 11);
   assert.match(experiment(1e6, control, stress).decision, /Roll back/);
 });
+
+import { fillMessage, summarize } from "./engine";
+import {
+  startTour,
+  visit,
+  recover,
+  endTour,
+  set,
+  classifyCurrent,
+  nextRequest,
+} from "./app/store";
+test("separate switches from lost, gained and empty slots", () => {
+  const pairs = (a: typeof guide) =>
+    a.sections.map((_, i) => ({
+      page: decide(a, i, false, cache),
+      hybrid: decide(a, i, true, cache),
+    }));
+  assert.equal(summarize(pairs(guide)).switches, 2);
+  const safe = pairs(incident);
+  assert.deepEqual(summarize(safe), {
+    switches: 0,
+    lost: 1,
+    gained: 0,
+    pageFilled: 3,
+    hybridFilled: 2,
+  });
+  assert.equal(
+    summarize(safe.map(({ page, hybrid }) => ({ page: hybrid, hybrid: page })))
+      .gained,
+    1,
+  );
+  const empty = decide(guide, 1, true, new Map());
+  assert.deepEqual(summarize([{ page: empty, hybrid: empty }]), {
+    switches: 0,
+    lost: 0,
+    gained: 0,
+    pageFilled: 0,
+    hybridFilled: 0,
+  });
+});
+test("fill compares current treatment with exact break-even", () => {
+  assert.equal(
+    fillMessage(100, 90),
+    "Fill must rise by 10 percentage points to 100% to match the control.",
+  );
+  assert.equal(fillMessage(90, 90), "At break-even");
+  assert.match(fillMessage(null, 90), /Requires/);
+  assert.match(fillMessage(101, 90), /cannot/);
+  const req = experiment(1e6, control, base).breakEven;
+  assert.match(fillMessage(req, 85), /fall by 3.18/);
+  assert.match(fillMessage(req, 81.82), /fall/);
+  assert.match(fillMessage(req, 81.818), /rise/);
+  const edge = experiment(1e6, control, [89, ...base.slice(1)]);
+  assert.equal(edge.b.rpm, 97.9);
+  assert.match(edge.decision, /controlled test/);
+  assert.match(
+    experiment(1e6, control, [90, 0.6, 110, 1, 4, 95, 0.46]).decision,
+    /Roll back/,
+  );
+});
+test("tour reuses edit events and restores the original session", () => {
+  reset();
+  set({ bids: { 0: 30 }, n: 345, index: 1 });
+  logPair();
+  const before = useStore.getState();
+  startTour();
+  for (let i = 1; i <= 4; i++) visit(i);
+  const pair = useStore.getState().logs;
+  recover();
+  visit(5);
+  visit(4);
+  recover();
+  visit(5);
+  assert.equal(useStore.getState().logs, pair);
+  assert.equal(pair.length, 2);
+  visit(6);
+  visit(7);
+  endTour();
+  const restored = useStore.getState();
+  assert.equal(restored.logs, before.logs);
+  assert.equal(restored.bids, before.bids);
+  assert.equal(restored.n, 345);
+  reset();
+  editArticle();
+  classifyCurrent();
+  assert.equal(useStore.getState().logs[0].cache, "Stale");
+  nextRequest();
+  assert.deepEqual(
+    useStore.getState().logs.map((x) => x.cache),
+    ["Stale", "Stale", "Hit", "Hit"],
+  );
+  reset();
+});
+test("retired examples retain their underlying simulations", () => {
+  assert.equal(decide(news, 0, true, cache).winner?.brand, "Vertex");
+  assert.deepEqual(
+    [false, true].map(
+      (h) =>
+        decide(
+          examples[0],
+          1,
+          h,
+          new Map([[examples[0].url, classify(examples[0])]]),
+        ).winner?.brand,
+    ),
+    ["Aero North", "Haven"],
+  );
+});

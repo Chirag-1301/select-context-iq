@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useState, useEffect } from "react";
 import {
   BarChart,
@@ -20,8 +21,8 @@ import {
   Request,
   Tabs,
 } from "./controls";
-import { logPair, set, useDecision, simulate } from "./store";
-import { Bids, experiment, scenariosRPM } from "../engine";
+import { logPair, set, useDecision, classifyCurrent, useStore } from "./store";
+import { type Bids, fillMessage, experiment, scenariosRPM } from "../engine";
 const pipeline = [
   [
     "Content discovery",
@@ -92,10 +93,10 @@ const serving = [
   ],
 ];
 export function Flow() {
-  const { a, slot, d, tab, hybrid, bids, fault } = useDecision();
+  const { a, slot, d, tab, hybrid, draft, fault, tour } = useDecision();
   const [step, S] = useState(0),
-    [run, R] = useState(false),
-    [draft, D] = useState<Bids>(bids);
+    [run, R] = useState(false);
+  const D = (draft: Bids) => set({ draft });
   const miss = d.status !== "Hit",
     path = tab
       ? serving.map((s, i) =>
@@ -157,7 +158,7 @@ export function Flow() {
     const id = setTimeout(() => {
       if (step < path.length - 1) S(step + 1);
       else {
-        if (!tab) simulate(0);
+        if (!tab) classifyCurrent();
         else logPair();
         R(false);
       }
@@ -171,8 +172,8 @@ export function Flow() {
   return (
     <>
       <Hero
-        title="How it"
-        accent="works"
+        title="Integration"
+        accent="details"
         desc="Classify content in advance. Retrieve signals when an ad request arrives."
       />
       <div className="row between flex-wrap">
@@ -298,7 +299,7 @@ export function Flow() {
           </>
         )}
         <div className="mt-6">
-          <Fold title="Cache inspector">
+          <Fold expanded={tour === 3 || tour === 4} title="Cache inspector">
             <Cache />
           </Fold>
           <AuctionLog />
@@ -342,7 +343,7 @@ function NumberField({
         inputMode="decimal"
         value={raw ?? fmt(value, unit)}
         onFocus={(e) => {
-          F(String(value));
+          flushSync(() => F(String(value)));
           e.target.select();
         }}
         onBlur={() => F(null)}
@@ -403,9 +404,10 @@ const hints = [
 const signed = (n: number, unit: string) =>
   (n > 0 ? "+" : n < 0 ? "−" : "") + fmt(Math.abs(n), unit);
 export function Performance() {
-  const [index, I] = useState(0),
-    [n, N] = useState(1e6),
-    [values, V] = useState(scenariosRPM.slice(0, 2));
+  const { configure, index, n, values, tour } = useStore();
+  const I = (index: number) => set({ index }),
+    N = (n: number) => set({ n }),
+    V = (values: number[][]) => set({ values });
   const [control, treatment] = values;
   const { a, b, breakEven, floor, extra, added, decision, change, lift } =
     experiment(n, control, treatment);
@@ -463,6 +465,7 @@ export function Performance() {
       />
       <div className="card mb-5">
         <Fold
+          expanded={configure}
           title={
             "Configure assumptions · " +
             (n >= 100000
@@ -511,7 +514,7 @@ export function Performance() {
         </p>
       </div>
       <div className="gridMain">
-        <div className="card">
+        <div className="card outcome">
           <small>Publisher revenue per 1,000 eligible requests</small>
           <h2>
             {n
@@ -524,6 +527,12 @@ export function Performance() {
               ? "· relative change unavailable"
               : "(" + signed(lift, "%") + ")"}
           </h3>
+          {tour >= 6 && (
+            <p>
+              Hybrid fill {fmt(treatment[0], "%")} · CTR{" "}
+              {fmt(treatment[1], "%")}
+            </p>
+          )}
           {n > 0 && (
             <div style={{ height: 190 }}>
               <ResponsiveContainer>
@@ -532,6 +541,7 @@ export function Performance() {
                   <YAxis />
                   <Tooltip />
                   <Bar
+                    isAnimationActive={tour < 0}
                     dataKey="rpm"
                     name="Request RPM (₹)"
                     barSize={76}
@@ -569,22 +579,25 @@ export function Performance() {
                 ? "Break-even unavailable"
                 : fmt(breakEven, "%") + " to break even"}
             </h3>
-            <p>
-              {breakEven === null
-                ? "Requires positive request volume and hybrid eCPM."
-                : breakEven > 100
-                  ? "Even full fill cannot match the control."
-                  : "Control RPM ÷ hybrid publisher eCPM. At current prices, fill can fall by " +
-                    (control[0] >= breakEven
-                      ? fmt(control[0] - breakEven, " pp")
-                      : "0 pp") +
-                    " before losing revenue."}
-            </p>
+            <p>{fillMessage(breakEven, treatment[0])}</p>
             <p>
               <b>Pilot minimum {fmt(floor, "%")}</b> · At most one percentage
               point below control.
             </p>
           </div>
+          <label>
+            Hybrid fill · {fmt(treatment[0], "%")}
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="0.01"
+              value={treatment[0]}
+              onChange={(e) =>
+                V([control, [Number(e.target.value), ...treatment.slice(1)]])
+              }
+            />
+          </label>
           <Fold title="More metrics">{table([8, 3, 4, 5, 6, 11])}</Fold>
         </div>
       </div>
@@ -615,115 +628,6 @@ export function Performance() {
             cannot establish duration.
           </p>
         </Fold>
-      </div>
-    </>
-  );
-}
-const methods = [
-  [
-    "Problem definition",
-    "A page can address several buying needs. A single label can hide those differences. This baseline illustrates the problem and makes no claim about Media.net systems.",
-  ],
-  [
-    "Customers and stakeholders",
-    "Publishers need revenue and fill. Advertisers need suitable reach. Readers benefit from relevant placements without behavioural profiling.",
-  ],
-  [
-    "Key assumptions",
-    "Publishers provide accessible text and stable slot mappings. Cache TTL is one hour. Maximum pairwise cosine distance above 0.35 on binary product vectors triggers section storage. Validate both assumptions on labelled pages.",
-  ],
-  [
-    "Why hybrid context",
-    "Keep a page safety check at every placement. Add local signals where sections differ. These trade-offs are qualitative engineering estimates.",
-  ],
-  [
-    "MVP and future scope",
-    "Pilot English in-article display ads on high-traffic multi-topic buying guides and product comparisons with stable placement IDs. Reuse page profiles for single-topic content. Other examples are stress tests. Exclude dynamic feeds, user-generated content, multimedia, behavioural signals and live scroll tracking.",
-  ],
-  [
-    "Data pipeline",
-    "Normalise URLs, extract editorial text, identify sections, match dictionary phrases, flag risks and store versioned signals. The cache never stores creatives or winners.",
-  ],
-  [
-    "Ad-server integration",
-    "Lookup and validate context on request. On a miss, queue classification. On timeout, bypass enrichment. Preserve existing pacing, frequency caps, pricing and delivery.",
-  ],
-  [
-    "Targeting logic",
-    "Filter advertiser restrictions first. Score product overlap (40), topic (30), intent (20) and page (10). Divide product credit across detected products. These are heuristic points. Apply a bounded CTR modifier only to CPC bids.",
-  ],
-  [
-    "Technical and commercial trade-offs",
-    "Additional profiles cost memory and classification time. Tight filters may cut fill even when CTR rises. Monitor request RPM alongside advertiser outcomes and cost.",
-  ],
-  [
-    "Risks and mitigations",
-    "Invalidate changed fingerprints and approvals. Fall back on missing content or cache misses. Check mappings before using local context. Enforce global safety even near buying terms. Audit fill, cap inference costs and allowlist outgoing fields to prevent leakage. Dictionary rules can miss nuance and require human validation.",
-  ],
-  [
-    "Rollout and experimentation",
-    "Target the top 10% of multi-topic guides by traffic. Weeks 1–2: replay historical requests with blind reviews and identical bids. Weeks 3–4: launch to 5% of eligible sessions. Weeks 5–8 or longer: controlled A/B test. From week 9, expand one publisher group at a time only after RPM, contribution and guardrails pass. Keep a control group.",
-  ],
-  [
-    "Technical references",
-    "OpenRTB 2.6 §3.2.16 defines Content.cat and cattax. This example uses taxonomy 1.0 and a private impression extension by agreement.",
-  ],
-];
-export function Method() {
-  return (
-    <>
-      <Hero
-        title="Product"
-        accent="methodology"
-        desc="An independent product management case study for the Media.net APM process at IIM Bangalore."
-      />
-      <div className="card">
-        {methods.map(([title, text], i) => (
-          <Fold
-            key={title}
-            title={String(i + 1).padStart(2, "0") + "   " + title}
-          >
-            <p>{text}</p>
-            {i === 3 && (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Dimension</th>
-                    <th>Page</th>
-                    <th>Slot</th>
-                    <th>Hybrid</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[
-                    "Precision|Broad|Local|Selective",
-                    "Storage|Low|Per slot|Variable",
-                    "Classification cost|Low|High|Selective",
-                    "Cache reliability|One key|Many keys|Page fallback",
-                    "Dynamic pages|Coarse|Remap|Validate",
-                    "Complexity|Low|High|Moderate",
-                  ].map((r) => (
-                    <tr key={r}>
-                      {r.split("|").map((v, i) => (
-                        <td key={i}>{v}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            {i === 11 && (
-              <div className="row link flex-wrap my-3">
-                <a href="https://github.com/InteractiveAdvertisingBureau/openrtb2.x/blob/main/2.6.md">
-                  OpenRTB 2.6 ↗
-                </a>
-                <a href="https://github.com/InteractiveAdvertisingBureau/Taxonomies/blob/main/Content%20Taxonomies/Content%20Taxonomy%201.0.tsv">
-                  IAB Content Taxonomy ↗
-                </a>
-              </div>
-            )}
-          </Fold>
-        ))}
       </div>
     </>
   );

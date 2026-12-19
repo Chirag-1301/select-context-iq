@@ -4,6 +4,8 @@ import { articles, scenarios } from "../data";
 import {
   logPair,
   editArticle,
+  classifyCurrent,
+  nextRequest,
   choose,
   set,
   simulate,
@@ -58,14 +60,16 @@ export function Hint({ text }: { text: string }) {
   );
 }
 export function Fold({
+  expanded,
   title,
   children,
 }: {
+  expanded?: boolean;
   title: string;
   children: React.ReactNode;
 }) {
   return (
-    <details>
+    <details open={expanded}>
       <summary>
         {title}
         <ChevronDown size={17} />
@@ -107,7 +111,7 @@ export function Picker() {
         value={a.id}
         onChange={(e) => choose(articles.find((v) => v.id === e.target.value)!)}
       >
-        {articles.map((v, i) => (
+        {articles.slice(0, 3).map((v, i) => (
           <option key={v.id} value={v.id}>
             {scenarios[i]}
           </option>
@@ -136,45 +140,97 @@ export const stages = [
   "Brand safety",
   "Hybrid cache",
 ];
-export function Background() {
-  const { phase, ready, a, cache } = useStore();
+export function Cache() {
+  const { a, d, phase, cache, logs, ready, hybrid, fault, tour } =
+    useDecision();
+  const entry = cache.get(a.url);
+  const last = [...logs]
+    .reverse()
+    .find(
+      (l) =>
+        l.id.startsWith(a.id + "-") &&
+        l.slot === d.section.key &&
+        l.strategy === (hybrid ? "Hybrid" : "Page-level"),
+    );
   useEffect(() => {
     if (phase < 0) return;
-    const id = setTimeout(() => {
-      if (phase < stages.length - 1) set({ phase: phase + 1 });
-      else {
-        const next = new Map(cache);
-        next.set(a.url, classify(a));
-        set({ cache: next, phase: -1, ready: true, fault: 1 });
-      }
-    }, 450);
+    const id = setTimeout(
+      () =>
+        phase < stages.length - 1
+          ? set({ phase: phase + 1 })
+          : classifyCurrent(),
+      350,
+    );
     return () => clearTimeout(id);
-  }, [phase, cache, a]);
-  return (
-    <button
-      className="pink my-3"
-      disabled={phase >= 0}
-      onClick={() =>
-        ready ? (set({ ready: false, fault: 0 }), logPair()) : set({ phase: 0 })
-      }
-    >
-      {ready
-        ? "Simulate next ad request"
-        : phase >= 0
-          ? stages[phase]
-          : "Simulate background classification"}{" "}
-      <ArrowRight />
-    </button>
-  );
-}
-import { classify } from "../engine";
-export function Cache({ shared = false }: { shared?: boolean }) {
-  const { d, fault, ready, a } = useDecision();
+  }, [phase, a]);
   return (
     <>
+      <div className="cachePanel note" aria-live="polite">
+        <small>
+          Integration details · {d.section.name} ·{" "}
+          {hybrid ? "Hybrid" : "Page-level"}
+        </small>
+        <h3>
+          Last request · v{last?.version ?? a.version} {last?.cache ?? d.status}{" "}
+          ·{" "}
+          {last?.winner ?? (last ? "No fill" : (d.winner?.brand ?? "No fill"))}
+        </h3>
+        {last?.fallback && (
+          <p>
+            {last.fallback} · {last.latency} ms
+          </p>
+        )}
+        <h3>
+          Cache now ·{" "}
+          {d.status === "Hit" ? "v" + a.version + " ready" : d.status}
+        </h3>
+        {d.page ? (
+          <p>
+            Saved profile · {d.page.topic} ·{" "}
+            {Object.keys(d.data!.sections).length} section profiles
+            <br />
+            {ready ? "Next request" : "Request"} → cache lookup → {d.source} ·{" "}
+            {d.local?.topic || d.page.topic} → page safety → auction → log
+          </p>
+        ) : (
+          <p>
+            {entry && d.status === "Stale"
+              ? "Rejected v" + entry.version + " mapping · "
+              : ""}
+            v{a.version} request · Page safety unverified · Refresh queued
+          </p>
+        )}
+        {ready && <p>Fresh profile available for the next request.</p>}
+        {tour < 0 && (
+          <div className="row flex-wrap mt-3">
+            <button
+              disabled={phase >= 0}
+              className="pill"
+              onClick={editArticle}
+            >
+              Simulate article edit
+            </button>
+            <button
+              disabled={phase >= 0}
+              className="purple"
+              onClick={() => set({ phase: 0 })}
+            >
+              {phase < 0 ? "Simulate background classification" : stages[phase]}
+            </button>
+            <button
+              disabled={phase >= 0}
+              className="pink"
+              onClick={nextRequest}
+            >
+              Simulate next ad request
+            </button>
+          </div>
+        )}
+      </div>
       <label>
         Test fallback{" "}
         <select
+          disabled={phase >= 0}
           value={d.status === "Miss" ? 1 : d.status === "Stale" ? 2 : fault}
           onChange={(e) => {
             simulate(+e.target.value);
@@ -188,31 +244,11 @@ export function Cache({ shared = false }: { shared?: boolean }) {
           ))}
         </select>
       </label>
-      <p>
-        {d.status}{" "}
-        {shared
-          ? "· Shared context cache"
-          : d.source + " · " + d.latency + " ms simulated"}
-      </p>
-      <p>
-        Content version {a.version} · {d.fallback || "Current profile"}
-        {d.status !== "Hit" && !ready ? " · Refresh queued" : ""}
-      </p>
-      <button className="pill my-2" onClick={editArticle}>
-        Simulate article edit
-      </button>
-      {!shared && ["Miss", "Stale", "Timeout"].includes(d.status) && (
-        <Background />
-      )}
-      <pre suppressHydrationWarning>
-        {JSON.stringify(
-          ready
-            ? useStore.getState().cache.get(useStore.getState().a.url)
-            : d.data || { page: null, section: null },
-          null,
-          2,
-        )}
-      </pre>
+      <Fold title="Technical details · cache">
+        <pre suppressHydrationWarning>
+          {JSON.stringify(entry ?? null, null, 2)}
+        </pre>
+      </Fold>
     </>
   );
 }
@@ -248,26 +284,28 @@ export function Request({ decision }: { decision?: Decision }) {
           </p>
         </>
       )}
-      <pre>{json}</pre>
-      <button
-        className="pill"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(json);
-          } catch {
-            const field = document.createElement("textarea");
-            field.value = json;
-            document.body.append(field);
-            field.select();
-            document.execCommand("copy");
-            field.remove();
-          }
-          C(true);
-          setTimeout(() => C(false), 1500);
-        }}
-      >
-        {copied ? "Copied" : "Copy JSON"}
-      </button>
+      <Fold title="Technical details">
+        <pre>{json}</pre>
+        <button
+          className="pill"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(json);
+            } catch {
+              const field = document.createElement("textarea");
+              field.value = json;
+              document.body.append(field);
+              field.select();
+              document.execCommand("copy");
+              field.remove();
+            }
+            C(true);
+            setTimeout(() => C(false), 1500);
+          }}
+        >
+          {copied ? "Copied" : "Copy JSON"}
+        </button>
+      </Fold>
     </Fold>
   );
 }
@@ -281,10 +319,10 @@ export function Auction({ decision }: { decision?: Decision }) {
         Page safety → product evidence and a minimum auction score of{" "}
         {d.minScore}/100 → expected CPM. Product, topic, intent and page context
         carry up to 40, 30, 20 and 10 points. Round the sum before adjusting
-        CTR. A relevance score of 50 is neutral. Each point shifts baseline CTR
-        by 1% relative, capped at ±45%. This simplified auction uses CPC bid ×
-        adjusted CTR × 1,000 or direct CPM. External buyers control their own
-        bids.
+        CTR. Illustrative assumption · A relevance score of 50 is neutral. Each
+        point shifts baseline CTR by 1% relative, capped at ±45%. This
+        simplified auction uses CPC bid × adjusted CTR × 1,000 or direct CPM.
+        External buyers control their own bids.
       </p>
       {d.list.map((c) => (
         <div key={c.id} className="note">
@@ -320,9 +358,12 @@ export function Auction({ decision }: { decision?: Decision }) {
 }
 
 export function AuctionLog() {
-  const logs = useStore((s) => s.logs);
+  const { logs, tour } = useStore();
   return (
-    <Fold title={"Auction log · " + logs.length + " simulated requests"}>
+    <Fold
+      expanded={tour === 5}
+      title={"Auction log · " + logs.length + " simulated requests"}
+    >
       <p>
         Run a paired example for the selected placement. Each event records
         control and treatment separately, even on fallback. Performance uses
@@ -331,24 +372,27 @@ export function AuctionLog() {
       <button className="purple my-3" onClick={logPair}>
         Run paired requests
       </button>
-      {logs
-        .slice()
-        .reverse()
-        .map((l) => (
-          <div key={l.id} className="note">
-            <b>
-              {l.strategy} · {l.winner || "No fill"} · {l.delivery}
-            </b>
-            <p>
-              {l.id} · {l.slot} · v{l.version} · Cache {l.cache} · {l.latency}{" "}
-              ms simulated
-            </p>
-            <p>
-              {l.safety} · Auction score {l.score ?? "—"} · Bid {l.bid} ·
-              Fallback {l.fallback || "None"}
-            </p>
-          </div>
-        ))}
+      <div className="eventPair">
+        {logs
+          .slice()
+          .reverse()
+          .map((l) => (
+            <div key={l.id} className="note">
+              <b>
+                {l.strategy} ·{" "}
+                {l.winner ? l.winner + " · " + l.delivery : "No fill"}
+              </b>
+              <p>
+                Request ID {l.id} · Slot ID {l.slot} · Version v{l.version} ·
+                Cache {l.cache} · {l.latency} ms simulated
+              </p>
+              <p>
+                {l.safety} · Auction score {l.score ?? "—"} · Bid {l.bid} ·
+                Fallback {l.fallback || "None"}
+              </p>
+            </div>
+          ))}
+      </div>
     </Fold>
   );
 }

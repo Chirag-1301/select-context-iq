@@ -1,9 +1,14 @@
 import { create } from "zustand";
 import { articles, Article } from "../data";
-import { decide, classify, Bids, Entry } from "../engine";
+import { decide, classify, Bids, scenariosRPM } from "../engine";
 function initial() {
   return {
     revision: 0,
+    configure: false,
+    index: 0,
+    n: 1e6,
+    values: scenariosRPM.slice(0, 2),
+    draft: {} as Bids,
     a: articles[0],
     slot: 1,
     hybrid: true,
@@ -52,6 +57,7 @@ export function choose(a: Article) {
     phase: -1,
   });
 }
+let edited: ReturnType<typeof initial> | undefined, recovered: typeof edited;
 let previous: ReturnType<typeof initial> | undefined;
 export function reset() {
   previous = undefined;
@@ -59,10 +65,12 @@ export function reset() {
 }
 export function startTour() {
   if (useStore.getState().tour >= 0) return;
+  edited = recovered = undefined;
   previous = useStore.getState();
   set({ ...initial(), tour: 0, revision: previous.revision + 1 });
 }
 export function endTour() {
+  edited = recovered = undefined;
   if (previous)
     set({ ...previous, tour: -1, revision: useStore.getState().revision + 1 });
   previous = undefined;
@@ -142,4 +150,42 @@ export function editArticle() {
     approved: false,
   });
   logPair();
+}
+
+export function classifyCurrent() {
+  const { a, cache } = useStore.getState();
+  set({
+    cache: new Map(cache).set(a.url, classify(a)),
+    ready: true,
+    phase: -1,
+    fault: 0,
+  });
+}
+export function nextRequest() {
+  set({ ready: false, fault: 0 });
+  logPair();
+}
+export function recover() {
+  if (!recovered) {
+    classifyCurrent();
+    nextRequest();
+    recovered = useStore.getState();
+  }
+  set({ ...recovered, tour: 4 });
+}
+export function visit(tour: number) {
+  if (!previous) return;
+  if (tour < 4) {
+    set({ ...initial(), tour, tab: tour === 3 ? 1 : 0 });
+    if (tour === 2) choose(articles[2]);
+  } else if (tour <= 5) {
+    if (!edited) {
+      editArticle();
+      edited = useStore.getState();
+    }
+    set({ ...edited, tour });
+  } else {
+    const index = tour - 6;
+    set({ tour, index, values: [scenariosRPM[0], scenariosRPM[index + 1]] });
+  }
 }
