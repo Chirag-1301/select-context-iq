@@ -41,7 +41,7 @@ const { chromium } = require("playwright"),
     await p.reload();
     await p.locator(".tip").waitFor();
     await click("Skip tour");
-    assert.equal(await p.locator(".articleLines i").count(), 18);
+    assert.equal(await p.locator(".articleLines i, .inlineLine").count(), 18);
     const row = (i) => p.locator(".placement").nth(i);
     const winners = async (pair, index = 0) =>
       assert.deepEqual(
@@ -69,6 +69,34 @@ const { chromium } = require("playwright"),
       for (let i = 0; i < 3; i++) {
         const texts = await row(i).locator(".paragraph p").allTextContents();
         assert.equal(texts[0], texts[1]);
+        const aligned = await row(i)
+          .locator(".paragraphText")
+          .evaluateAll((spans) =>
+            spans.every((span) => {
+              const range = document.createRange();
+              range.setStart(span, 0);
+              range.setEndBefore(span.querySelector(".inlineLine"));
+              const last = Array.from(range.getClientRects())
+                .filter((r) => r.height > 5 && r.width > 0)
+                .at(-1);
+              const line = span
+                .querySelector(".inlineLine")
+                .getBoundingClientRect();
+              return (
+                line.width > 12 &&
+                line.left > last.right &&
+                line.y + line.height / 2 >= last.top &&
+                line.y + line.height / 2 <= last.bottom
+              );
+            }),
+          );
+        assert.ok(
+          aligned,
+          "First simulated line follows the final word at " +
+            width +
+            "px in section " +
+            i,
+        );
         const ads = await row(i)
           .locator(".ad")
           .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().y));

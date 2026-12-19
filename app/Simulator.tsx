@@ -356,16 +356,22 @@ function Passage({
     ? [...new Set(d.local.terms.flat())].sort((a, b) => b.length - a.length)
     : [];
   const parts = terms.length
-    ? d.section.text.split(new RegExp("\\b(" + terms.join("|") + ")\\b", "gi"))
-    : [d.section.text];
+    ? d.section.text
+        .trimEnd()
+        .split(new RegExp("\\b(" + terms.join("|") + ")\\b", "gi"))
+    : [d.section.text.trimEnd()];
   return (
     <div className={d.hybrid ? "copy enhanced" : "copy baseline"}>
       <div className="paragraph">
         <small>{d.hybrid ? "Hybrid targeting" : "Page-level targeting"}</small>
         <h3>{d.section.name}</h3>
-        <p>{parts.map((v, i) => (i % 2 ? <mark key={i}>{v}</mark> : v))}</p>
+        <p>
+          <span className="paragraphText">
+            {parts.map((v, i) => (i % 2 ? <mark key={i}>{v}</mark> : v))}
+            <i className="inlineLine" aria-hidden="true" />
+          </span>
+        </p>
         <div className="articleLines" aria-hidden="true">
-          <i />
           <i />
           <i />
         </div>

@@ -1508,16 +1508,34 @@ main:has(.journal) .choices {
 .spread .columnNames {
   border-block: 1px solid var(--b);
 }
+.paragraph p {
+  overflow: clip;
+}
+.inlineLine {
+  display: inline;
+  position: relative;
+  margin-left: 0.35em;
+  padding-right: 1.65em;
+}
+.inlineLine::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 1px;
+  width: 100vw;
+  background: #c7c3cd;
+}
 .articleLines {
   display: grid;
   gap: 9px;
-  margin: 12px 0 3px;
+  margin: 4px 0 3px;
 }
 .articleLines i {
   height: 1px;
   background: #c7c3cd;
 }
-.articleLines i:nth-child(2) {
+.articleLines i:first-child {
   width: 94%;
 }
 .articleLines i:last-child {
@@ -1541,6 +1559,7 @@ main:has(.journal) .choices {
     border-left: 0;
     border-top: 1px solid var(--b);
   }
+  .spread .tourPair .inlineLine,
   .spread .tourPair .articleLines {
     display: none;
   }
