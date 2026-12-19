@@ -19,7 +19,15 @@ import {
 import { article, articles, examples, scenarios } from "../data";
 import { Decision } from "../engine";
 import { set, useDecision, choose, startTour, endTour } from "./store";
-import { Auction, Background, Cache, Fold, Modal, Request } from "./controls";
+import {
+  AuctionLog,
+  Auction,
+  Background,
+  Cache,
+  Fold,
+  Modal,
+  Request,
+} from "./controls";
 import { Hero } from "./App";
 type Winner = Decision["winner"];
 const icons = [Footprints, FileText, ShieldCheck, Newspaper, TextSearch];
@@ -30,12 +38,7 @@ function Creative({
   c: Winner;
   preview?: (v: Winner) => void;
 }) {
-  if (!c)
-    return (
-      <div className="ad fallback">
-        Existing targeting · Publisher inventory
-      </div>
-    );
+  if (!c) return <div className="ad fallback">No fill · No eligible ad</div>;
   return (
     <motion.div
       className={"ad brand" + c.id}
@@ -189,7 +192,7 @@ function Metrics({ pair }: { pair: Pair }) {
   const values = (d: Decision) => [
     d.local?.topic || d.page?.category || "Unavailable",
     d.ctx?.intent || "—",
-    d.winner ? "Passed" : "Baseline",
+    d.winner ? "Passed" : d.page ? "No winner" : "Unverified",
     d.winner ? d.winner.score + "/100" : "—",
     d.winner ? "₹" + d.winner.expected.toFixed(2) : "—",
     d.status,
@@ -246,7 +249,7 @@ function Metrics({ pair }: { pair: Pair }) {
                 "Context",
                 "Intent",
                 "Suitability",
-                "Targeting score",
+                "Auction score",
                 "Expected CPM",
                 "Cache",
                 "Latency",
@@ -303,14 +306,14 @@ function Explanation({ pair, inspect }: { pair: Pair; inspect: () => void }) {
     <div className="why">
       <div className="row between">
         <h3>
-          {a?.brand || "Baseline"} → {b?.brand || "Baseline"}
+          {a?.brand || "No fill"} → {b?.brand || "No fill"}
         </h3>
         <Metrics pair={pair} />
       </div>
       <p>{why}</p>
       <div className="measure">
         <div className="row between">
-          <b>{scored ? "Section fit" : "Targeting score"}</b>
+          <b>{scored ? "Section fit" : "Auction score"}</b>
           <span>
             {!b
               ? "Fallback"
@@ -336,6 +339,13 @@ function Explanation({ pair, inspect }: { pair: Pair; inspect: () => void }) {
           <span>Expected CPM</span>
           <b>
             ₹{a.expected.toFixed(2)} → ₹{b.expected.toFixed(2)}
+            {a.expected > 0 && a.id !== b.id && (
+              <>
+                {" "}
+                ({b.expected > a.expected ? "+" : ""}
+                {((b.expected / a.expected - 1) * 100).toFixed(1)}%)
+              </>
+            )}
           </b>
         </div>
       )}
@@ -388,14 +398,29 @@ function Details({ pair }: { pair: Pair }) {
   const { page, hybrid } = pair;
   return (
     <>
+      <p>
+        1. Enforce page safety. 2. Require product evidence and an auction score
+        of at least {page.minScore}/100. 3. Rank eligible bids by expected CPM.
+        Section fit compares both ads on the same paragraph after selection.
+      </p>
       <div className="duo">
         {[page, hybrid].map((d) => (
           <div key={d.source + String(d.hybrid)} className="note">
             <h3>
               {d.hybrid ? "Hybrid" : "Page-level"} ·{" "}
-              {d.winner?.brand || "Baseline"}
+              {d.winner?.brand || "No fill"}
             </h3>
             <p>{d.reason}</p>
+            {d.winner && (
+              <p>
+                Auction score {d.winner.score}/100 · ₹{d.winner.bid}{" "}
+                {d.winner.kind}{" "}
+                {d.winner.kind === "CPC" && (
+                  <>· {(d.winner.predicted * 100).toFixed(3)}% adjusted CTR</>
+                )}{" "}
+                · ₹{d.winner.expected.toFixed(2)} expected CPM
+              </p>
+            )}
             <Fold title="Auction calculation">
               <Auction decision={d} />
             </Fold>
@@ -412,6 +437,7 @@ function Details({ pair }: { pair: Pair }) {
           </div>
         ))}
       </div>
+      <AuctionLog />
       <Fold title="Campaign relevance comparison">
         <p>
           Targeting scores use the information available to each approach.
@@ -499,6 +525,23 @@ export default function Simulator() {
         </span>
       </div>
 
+      <div className="row between flex-wrap mb-3">
+        <b className="link">
+          {
+            pairs.filter(
+              (p) =>
+                p.page.winner &&
+                p.hybrid.winner &&
+                p.page.winner.id !== p.hybrid.winner.id,
+            ).length
+          }{" "}
+          of {pairs.length} winners changed
+        </b>
+        <span className="meta">
+          Simulated auction values · Publisher revenue depends on fill and
+          publisher eCPM.
+        </span>
+      </div>
       <div className="journal">
         <div>
           <div className="mast row">
@@ -559,7 +602,7 @@ export default function Simulator() {
       )}
       {objections.length > 0 && (
         <p className="note">
-          Page safety overrides local relevance.{" "}
+          Blocked as intended. Page safety overrides local relevance.{" "}
           {objections.map((c) => c.brand + " · " + c.reason).join(", ")}
         </p>
       )}
@@ -572,7 +615,7 @@ export default function Simulator() {
                 ? "Classification complete. Both approaches can retrieve context."
                 : page.reason}
           </p>
-          {["Miss", "Stale"].includes(page.status) && <Background />}
+          {["Miss", "Stale", "Timeout"].includes(page.status) && <Background />}
           {a.id === "news" && (
             <button className="link" onClick={() => choose(a)}>
               Reset scenario

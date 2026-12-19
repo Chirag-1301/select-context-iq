@@ -6,7 +6,21 @@ function initial() {
     revision: 0,
     a: articles[0],
     slot: 1,
-    hybrid: false,
+    hybrid: true,
+    logs: [] as {
+      id: string;
+      slot: string;
+      version: number;
+      strategy: string;
+      cache: string;
+      safety: string;
+      winner?: string;
+      score?: number;
+      bid: string;
+      fallback: string | null;
+      latency: number;
+      delivery: string;
+    }[],
     bids: {} as Bids,
     approved: false,
     fault: 0,
@@ -75,4 +89,57 @@ export function useDecision() {
   const get = (i: number, h = s.hybrid) =>
     decide(s.a, i, h, s.cache, s.fault, s.bids, s.approved);
   return { ...s, get, d: get(s.slot) };
+}
+
+function snapshot(
+  s: ReturnType<typeof initial>,
+  assignment: boolean,
+  sequence: number,
+) {
+  const d = decide(
+    s.a,
+    s.slot,
+    assignment,
+    s.cache,
+    s.fault,
+    s.bids,
+    s.approved,
+  );
+  const w = d.winner;
+  return {
+    id: s.a.id + "-" + sequence,
+    slot: d.section.key,
+    version: s.a.version,
+    strategy: assignment ? "Hybrid" : "Page-level",
+    cache: d.status,
+    safety: !d.page
+      ? "Unknown · verification required"
+      : d.list.some((c) => c.reason.startsWith("Excluded"))
+        ? "Policy block enforced"
+        : "Page checked",
+    winner: w?.brand,
+    score: w?.score,
+    bid: w ? "₹" + w.bid + " " + w.kind : "—",
+    fallback: d.fallback,
+    latency: d.latency,
+    delivery: d.delivery,
+  };
+}
+export function logPair() {
+  const s = useStore.getState();
+  const n = s.logs.length;
+  set({
+    logs: [...s.logs, snapshot(s, false, n + 1), snapshot(s, true, n + 2)],
+  });
+}
+export function editArticle() {
+  const { a } = useStore.getState();
+  set({
+    a: { ...a, version: a.version + 1 },
+    fault: 0,
+    ready: false,
+    phase: -1,
+    approved: false,
+  });
+  logPair();
 }

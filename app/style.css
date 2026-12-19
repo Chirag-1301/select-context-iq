@@ -1570,3 +1570,8 @@ main:has(.journal) .choices {
     display: none;
   }
 }
+@media (min-width: 901px) {
+  .path.six {
+    grid-template-columns: repeat(6, 1fr);
+  }
+}

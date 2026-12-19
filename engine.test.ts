@@ -104,3 +104,139 @@ test("a configurable relevance floor can reject all candidates", () => {
     undefined,
   );
 });
+
+import { experiment, scenariosRPM, cutoff } from "./engine";
+import { editArticle, logPair, reset, useStore, simulate } from "./app/store";
+test("slide 5 uses auction score for CTR and local score for fit", () => {
+  const p = decide(guide, 1, false, cache),
+    h = decide(guide, 1, true, cache);
+  assert.deepEqual(
+    [p.winner!.score, p.winner!.bid, h.winner!.score, h.winner!.bid],
+    [73, 22, 100, 21],
+  );
+  assert.deepEqual(
+    h.list.map((c) => [c.brand, c.score, c.reason === "Eligible"]),
+    [
+      ["Garmin", 100, true],
+      ["Nike", 35, false],
+      ["Gatorade", 35, false],
+    ],
+  );
+  assert.equal(h.minScore, cutoff);
+  assert.deepEqual(
+    [p, h].map((d) => [
+      (100 * d.winner!.predicted).toFixed(3),
+      d.winner!.expected.toFixed(2),
+    ]),
+    [
+      ["0.615", "135.30"],
+      ["0.725", "152.25"],
+    ],
+  );
+  assert.equal(
+    ((h.winner!.expected / p.winner!.expected - 1) * 100).toFixed(1),
+    "12.5",
+  );
+});
+test("unknown safety prevents delivery, missing mapping retains the page block", () => {
+  const entry = classify(incident);
+  assert.equal(
+    decide(incident, 0, true, cache, 3, { 3: 999 }).winner?.brand,
+    "Haven",
+  );
+  Reflect.deleteProperty(entry.page, "safety");
+  const d = decide(incident, 0, true, new Map([[incident.url, entry]]));
+  assert.equal(d.delivery, "No fill");
+  assert.equal(d.status, "Stale");
+});
+test("an article edit invalidates both profiles and logs both arms without rendering", () => {
+  reset();
+  editArticle();
+  const s = useStore.getState();
+  assert.equal(s.a.version, 2);
+  assert.deepEqual(
+    s.logs.map((l) => [l.strategy, l.cache, l.delivery]),
+    [
+      ["Page-level", "Stale", "No fill"],
+      ["Hybrid", "Stale", "No fill"],
+    ],
+  );
+  simulate(0);
+  logPair();
+  assert.deepEqual(
+    useStore
+      .getState()
+      .logs.slice(2)
+      .map((l) => l.winner),
+    ["Nike", "Garmin"],
+  );
+  reset();
+  assert.equal(useStore.getState().logs.length, 0);
+});
+const [control, base, low, stress] = scenariosRPM;
+test("slide 6 outcomes, contribution hurdle, and no click extrapolation", () => {
+  const m = experiment(1e6, control, base),
+    n = experiment(1e6, control, low);
+  assert.equal(m.decision, "Promising. Run a controlled test.");
+  assert.deepEqual(
+    [m.a.rpm, m.b.rpm, m.change, n.b.rpm, n.change],
+    [90, 99, 9000, 85.8, -4200],
+  );
+  assert.equal(n.lift?.toFixed(2), "-4.67");
+  assert.equal(m.breakEven?.toFixed(2), "81.82");
+  assert.equal(m.floor, 89);
+  assert.equal(m.extra.toFixed(2), "0.16");
+  assert.equal(
+    experiment(1e6, control, [90, 1, 110, ...base.slice(3)]).change,
+    9000,
+  );
+  const below = experiment(1e6, control, [85, ...base.slice(1)]);
+  assert.equal(below.b.rpm, 93.5);
+  assert.match(below.decision, /Hold/);
+  assert.equal(experiment(0, control, base).lift, null);
+  assert.equal(
+    experiment(1e6, control, [90, 1, 0, ...base.slice(3)]).breakEven,
+    null,
+  );
+});
+test("slide 7 requires every guardrail, confidence and contribution", () => {
+  const evidence = { lower95: 1, contribution: 0.01, cpaRise: 5 };
+  const testCase = (p99: number) => [89, 0.6, 110, 0, p99, 95, 0.46];
+  assert.equal(
+    experiment(1e6, control, testCase(12), evidence).decision,
+    "Expand",
+  );
+  assert.match(
+    experiment(1e6, control, testCase(13), evidence).decision,
+    /Pause/,
+  );
+  assert.match(
+    experiment(1e6, control, testCase(13), {
+      ...evidence,
+      sustainedLatency: true,
+    }).decision,
+    /Roll back/,
+  );
+  assert.match(
+    experiment(1e6, control, base, { ...evidence, cpaRise: 5.1 }).decision,
+    /Pause/,
+  );
+  assert.match(
+    experiment(1e6, control, base, {
+      ...evidence,
+      cpaRise: 6,
+      persistentCPA: true,
+    }).decision,
+    /Roll back/,
+  );
+  assert.match(
+    experiment(1e6, control, base, { ...evidence, lower95: 0 }).decision,
+    /Hold/,
+  );
+  assert.match(
+    experiment(1e6, control, base, { ...evidence, contribution: 0 }).decision,
+    /Hold/,
+  );
+  assert.equal(experiment(1e6, control, stress).added, 11);
+  assert.match(experiment(1e6, control, stress).decision, /Roll back/);
+});

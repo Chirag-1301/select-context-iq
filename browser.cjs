@@ -132,7 +132,15 @@ const { chromium } = require("playwright"),
     await p.locator(".metricBox").waitFor();
     await p.keyboard.press("Escape");
     await row(1).getByText("Decision details").click();
+    await p.getByText(/Auction score 73.*0.615%/).waitFor();
+    await p.getByText(/Auction score 100.*0.725%/).waitFor();
     await click("Campaign relevance comparison");
+    await p.keyboard.press("Escape");
+    await click("Shared cache inspector");
+    await click("Simulate article edit");
+    await winners([null, null], 1);
+    await row(1).getByText("Decision details").click();
+    await click("Auction log · 2 simulated requests");
     await p.keyboard.press("Escape");
     await click("Single-topic article");
     await winners(["Nike", "Nike"]);
@@ -182,10 +190,21 @@ const { chromium } = require("playwright"),
     await click("Recalculate auction");
     await click("Reset bids");
     await click("Performance");
-    await p.getByText("Expand the pilot").waitFor({ timeout: 30000 });
+    await p
+      .getByText("Promising. Run a controlled test.")
+      .waitFor({ timeout: 30000 });
     await shot("performance");
-    await click("Higher relevance but reduced fill rate");
-    await p.getByText("Refine targeting thresholds").waitFor();
+    await click("Low fill");
+    await p
+      .getByText("Hold. Fewer filled slots outweigh higher eCPM.")
+      .waitFor();
+    await p.getByText(/₹90 → ₹85.80/).waitFor();
+    await click("Safety or latency deterioration");
+    await p.getByText("Roll back to page-level targeting").waitFor();
+    await click("Base case");
+    await p.setViewportSize({ width: 390, height: 844 });
+    await shot("performance-mobile");
+    await p.setViewportSize({ width: 1440, height: 900 });
     await click("Methodology");
     await p.locator("summary").first().click();
     await shot("methodology");

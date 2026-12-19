@@ -10,19 +10,23 @@ import {
 } from "recharts";
 import { ArrowRight, Play } from "lucide-react";
 import { Hero } from "./App";
-import { Auction, Cache, Fold, Hint, Picker, Request, Tabs } from "./controls";
-import { set, useDecision, simulate } from "./store";
-import { Bids, metrics } from "../engine";
+import {
+  AuctionLog,
+  Auction,
+  Cache,
+  Fold,
+  Hint,
+  Picker,
+  Request,
+  Tabs,
+} from "./controls";
+import { logPair, set, useDecision, simulate } from "./store";
+import { Bids, experiment, scenariosRPM } from "../engine";
 const pipeline = [
   [
-    "Publisher webpage",
-    "Read the public article and its version.",
-    "Separate editorial material from ads.",
-  ],
-  [
-    "URL discovery",
-    "Normalise the canonical URL and remove tracking parameters.",
-    "Avoid duplicate profiles.",
+    "Content discovery",
+    "Detect a new publication or edit and normalise its canonical URL.",
+    "Identify the current content version before classification.",
   ],
   [
     "Content extraction",
@@ -30,7 +34,7 @@ const pipeline = [
     "Reduce noisy terms.",
   ],
   [
-    "Section identification",
+    "Section mapping",
     "Bind each placement to a stable editorial key.",
     "Keep mappings stable across layout changes.",
   ],
@@ -72,9 +76,9 @@ const serving = [
     "A high bid cannot override safety.",
   ],
   [
-    "Rank campaigns",
-    "Score product, topic, intent and page relevance.",
-    "Recommend eligible campaigns.",
+    "Enrich request",
+    "Share only approved context with compatible buyers. External DSPs control bidding.",
+    "Expected CPM ranking here illustrates the existing auction.",
   ],
   [
     "Existing auction",
@@ -82,8 +86,8 @@ const serving = [
     "The ad server owns pacing, price and frequency limits.",
   ],
   [
-    "Delivery",
-    "Serve the selected creative.",
+    "Delivery & logging",
+    "Record a delivery or no fill in the assigned experiment group.",
     "Preserve the publisher’s existing delivery path.",
   ],
 ];
@@ -109,8 +113,8 @@ export function Flow() {
                 ],
                 [
                   "Baseline ranking",
-                  "Use existing candidates.",
-                  "Protect fill.",
+                  "Withhold all bids requiring unverified context.",
+                  "Preserve safety even if the slot goes unfilled.",
                 ],
               ][i - 2]
             : s,
@@ -118,19 +122,26 @@ export function Flow() {
       : pipeline;
   const outputs = tab
     ? [
-        d.section.key,
+        a.publisher +
+          " · " +
+          a.url +
+          " · " +
+          d.section.key +
+          " · v" +
+          a.version,
         d.status,
         d.source,
         d.list.map((c) => c.brand + " · " + c.reason).join(", ") ||
           "Baseline controls",
-        d.list.map((c) => c.brand + " " + c.score).join(", ") ||
-          "Existing candidates",
-        d.winner?.brand || "Existing auction",
-        d.winner?.line || "Baseline delivery",
+        d.list
+          .filter((c) => c.reason === "Eligible")
+          .map((c) => c.brand + " ₹" + c.expected.toFixed(2))
+          .join(", ") || "No eligible candidates",
+        d.winner?.brand || "No fill",
+        d.delivery + " · " + (d.winner?.brand || "No verified eligible bid"),
       ]
     : [
-        a.title,
-        a.url,
+        a.url + " · v" + a.version,
         a.body.slice(0, 140) + "…",
         a.sections.map((s) => s.key).join(", "),
         d.page?.topic || "Pending",
@@ -144,18 +155,19 @@ export function Flow() {
   useEffect(() => {
     if (!run) return;
     const id = setTimeout(() => {
-      if (step < 6) S(step + 1);
+      if (step < path.length - 1) S(step + 1);
       else {
         if (!tab) simulate(0);
+        else logPair();
         R(false);
       }
     }, 500);
     return () => clearTimeout(id);
-  }, [step, run, tab]);
+  }, [step, run, tab, path.length]);
   useEffect(() => {
     S(0);
     R(false);
-  }, [a, slot, tab]);
+  }, [a, slot, tab, hybrid, fault]);
   return (
     <>
       <Hero
@@ -188,7 +200,7 @@ export function Flow() {
                 ? "Miss or timeout → existing safety checks → baseline auction."
                 : "Asynchronous processing keeps expensive inference out of the auction. One topic needs only one profile. Mixed pages can add section signals."}
             </p>
-            <div className="path">
+            <div className={tab ? "path" : "path six"}>
               {path.map(([n], i) => (
                 <button
                   className={i === step ? "purple" : "note"}
@@ -236,9 +248,9 @@ export function Flow() {
             <p>{path[step][2]}</p>
             {tab === 1 && (
               <div className="note">
-                Simulated lookup {d.latency - 1} ms + handoff 1 ms = {d.latency}{" "}
-                ms · Production target &lt;10 ms additional P99. Animation time
-                is independent.
+                Single simulated request · lookup {d.latency - 1} ms + handoff 1
+                ms = {d.latency} ms · Production target &lt;10 ms additional
+                P99. Animation time is independent.
               </div>
             )}
           </>
@@ -281,9 +293,7 @@ export function Flow() {
                 Reset bids
               </button>
             </div>
-            <h3 className="my-4">
-              Winner · {d.winner?.brand || "Existing targeting"}
-            </h3>
+            <h3 className="my-4">Winner · {d.winner?.brand || "No fill"}</h3>
             <Auction />
           </>
         )}
@@ -291,6 +301,7 @@ export function Flow() {
           <Fold title="Cache inspector">
             <Cache />
           </Fold>
+          <AuctionLog />
           <Request />
         </div>
       </div>
@@ -298,22 +309,18 @@ export function Flow() {
   );
 }
 function fmt(n: number, unit = "") {
-  const f = (x: number) =>
-    x.toLocaleString("en-IN", { maximumFractionDigits: 3 });
-  return unit === "₹"
-    ? "₹" +
-        (n >= 1e7
-          ? f(n / 1e7) + " crore"
-          : n >= 1e5
-            ? f(n / 1e5) + " lakh"
-            : f(n))
-    : unit === "volume"
-      ? n >= 1e6
-        ? f(n / 1e6) + "M"
-        : n >= 1000
-          ? f(n / 1000) + "K"
-          : f(n)
-      : f(n) + unit;
+  const decimals =
+    unit === "%" || unit === " pp" || (unit === "₹" && !Number.isInteger(n))
+      ? 2
+      : 0;
+  return (
+    (unit === "₹" ? "₹" : "") +
+    n.toLocaleString("en-IN", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    }) +
+    (["₹", "volume"].includes(unit) ? "" : unit)
+  );
 }
 function NumberField({
   title,
@@ -355,14 +362,15 @@ const labels = [
   "Fill rate",
   "CTR",
   "Publisher eCPM",
-  "Suitability violations",
-  "P99 contextual latency",
+  "Confirmed safety breaches",
+  "P99 latency",
   "Cache hit rate",
-  "Processing cost",
+  "Processing cost per 1,000 requests",
   "Delivered impressions",
   "Clicks",
   "Publisher revenue",
   "Request RPM",
+  "Total processing cost",
 ];
 const units = [
   "%",
@@ -376,78 +384,98 @@ const units = [
   "volume",
   "₹",
   "₹",
+  "₹",
 ];
 const hints = [
   "Share of eligible requests filled",
-  "Clicks per delivered impression",
+  "Clicks per impression. Does not determine revenue at fixed fill and eCPM.",
   "Publisher earnings per thousand impressions",
-  "Count of policy breaches",
-  "99th percentile added time, simulated",
-  "Requests with valid cached context",
-  "Estimated infrastructure expense per group",
+  "Actual breaches in the hypothetical scenario. Excludes blocked bids.",
+  "99th percentile for each group. The difference is the added latency.",
+  "Share with valid profiles",
+  "Illustrative platform expense per thousand eligible requests",
   "Requests × fill rate",
   "Impressions × CTR",
-  "Impressions × eCPM / 1,000",
-  "Revenue per 1,000 eligible requests",
+  "Impressions × publisher eCPM ÷ 1,000",
+  "Publisher revenue ÷ eligible requests × 1,000",
+  "Processing rate × eligible requests ÷ 1,000",
 ];
-const presets = [
-  [90, 0.5, 100, 0, 3, 97, 300],
-  [90, 0.6, 110, 0, 6, 95, 460],
-  [78, 0.65, 110, 0, 7, 92, 460],
-  [90, 0.6, 110, 3, 14, 82, 650],
-];
+const signed = (n: number, unit: string) =>
+  (n > 0 ? "+" : n < 0 ? "−" : "") + fmt(Math.abs(n), unit);
 export function Performance() {
   const [index, I] = useState(0),
     [n, N] = useState(1e6),
-    [values, V] = useState(presets.slice(0, 2));
-  const rows = values.map((v, i) => {
-    const m = metrics(n, v[0], v[1], v[2]);
-    return {
-      name: i ? "Hybrid" : "Page-level",
-      ...m,
-      all: [...v, ...Object.values(m)],
-    };
-  });
-  const [a, b] = rows,
-    delta = a.rpm ? (b.rpm / a.rpm - 1) * 100 : null;
-  const rec =
-    b.all[3] > 0 || b.all[4] >= 10
-      ? "Pause and investigate"
-      : b.rpm > a.rpm && b.all[0] >= a.all[0]
-        ? "Expand the pilot"
-        : "Refine targeting thresholds";
+    [values, V] = useState(scenariosRPM.slice(0, 2));
+  const [control, treatment] = values;
+  const { a, b, breakEven, floor, extra, added, decision, change, lift } =
+    experiment(n, control, treatment);
+  const rows = [a, b].map((m, i) => ({
+    name: i ? "Hybrid" : "Page-level",
+    ...m,
+    all: [
+      ...values[i],
+      m.impressions,
+      m.clicks,
+      m.revenue,
+      m.rpm,
+      (values[i][6] * n) / 1000,
+    ],
+  }));
+  const table = (indices: number[]) => (
+    <table>
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th>Page-level</th>
+          <th>Hybrid</th>
+        </tr>
+      </thead>
+      <tbody>
+        {indices.map((i) => (
+          <tr key={i}>
+            <td>
+              {labels[i]} <Hint text={hints[i]} />
+            </td>
+            {rows.map((r) => (
+              <td key={r.name}>
+                {!n && i === 10 ? "—" : fmt(r.all[i], units[i])}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
   return (
     <>
       <Hero
         title="Performance"
         accent="& experimentation"
-        desc="Illustrative experiment · Synthetic results"
+        desc="Illustrative simulation · Synthetic publisher economics, independent of the three example auctions."
       />
       <Tabs
-        names={[
-          "Successful pilot",
-          "Higher relevance but reduced fill rate",
-          "Safety or latency deterioration",
-        ]}
+        names={["Base case", "Low fill", "Safety or latency deterioration"]}
         index={index}
         action={(i) => {
           I(i);
-          V([presets[0], presets[i + 1]]);
+          V([scenariosRPM[0], scenariosRPM[i + 1]]);
         }}
       />
       <div className="card mb-5">
         <Fold
           title={
             "Configure assumptions · " +
-            fmt(n, "volume") +
-            " requests per group"
+            (n >= 100000
+              ? fmt(n / 100000) + " lakh (" + fmt(n) + ")"
+              : fmt(n)) +
+            " eligible requests per group"
           }
         >
           <NumberField
             title="Eligible requests per group"
             unit="volume"
             value={n}
-            change={(v) => N(Math.max(1, Math.floor(v)))}
+            change={(v) => N(Math.floor(v))}
           />
           {values.map((v, i) => (
             <div key={i}>
@@ -462,7 +490,11 @@ export function Performance() {
                     change={(y) =>
                       V(
                         values.map((w, k) =>
-                          k === i ? w.map((z, l) => (l === j ? y : z)) : w,
+                          k === i
+                            ? w.map((z, l) =>
+                                l === j ? (j === 3 ? Math.floor(y) : y) : z,
+                              )
+                            : w,
                         ),
                       )
                     }
@@ -473,79 +505,116 @@ export function Performance() {
           ))}
         </Fold>
         <p>
-          Hypothetical inputs for equal traffic groups. Results have no measured
-          significance.
+          Count every eligible request in its assigned group, including
+          fallbacks and unfilled slots. CTR is a diagnostic. Fill and publisher
+          eCPM determine revenue.
         </p>
       </div>
       <div className="gridMain">
         <div className="card">
-          <small>Publisher revenue per 1,000 eligible ad requests</small>
+          <small>Publisher revenue per 1,000 eligible requests</small>
           <h2>
-            {fmt(a.rpm, "₹")} → {fmt(b.rpm, "₹")}
+            {n
+              ? fmt(a.rpm, "₹") + " → " + fmt(b.rpm, "₹")
+              : "RPM unavailable at zero volume"}
           </h2>
           <h3 className="link">
-            {delta === null
-              ? "Uplift undefined"
-              : fmt(delta, "%") + " revenue change"}
+            {signed(change, "₹")} revenue change{" "}
+            {lift === null
+              ? "· relative change unavailable"
+              : "(" + signed(lift, "%") + ")"}
           </h3>
-          <div style={{ height: 225 }}>
-            <ResponsiveContainer>
-              <BarChart data={rows}>
-                <XAxis dataKey="name" />
-                <YAxis />
-                <Tooltip />
-                <Bar dataKey="rpm" barSize={80} radius={[10, 10, 0, 0]}>
-                  {rows.map((r, i) => (
-                    <Cell key={i} fill={i ? "#4225a6" : "#d51254"} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {n > 0 && (
+            <div style={{ height: 190 }}>
+              <ResponsiveContainer>
+                <BarChart data={rows}>
+                  <XAxis dataKey="name" />
+                  <YAxis />
+                  <Tooltip />
+                  <Bar
+                    dataKey="rpm"
+                    name="Request RPM (₹)"
+                    barSize={76}
+                    radius={[9, 9, 0, 0]}
+                  >
+                    {rows.map((r, i) => (
+                      <Cell key={r.name} fill={i ? "#4225a6" : "#d51254"} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
           <div className="note">
-            <small>Recommendation</small>
-            <h3>{rec}</h3>
+            <small>Rollout decision</small>
+            <h3>{decision}</h3>
             <p>
-              Require positive RPM lift, stable fill, zero violations and added
-              P99 below 10 ms.
+              Added P99 {signed(added, " ms")} · Fill change{" "}
+              {signed(treatment[0] - control[0], " pp")} · {treatment[3]}{" "}
+              confirmed hybrid breaches
             </p>
           </div>
+          <p>
+            CPA, conversion rate and the 95% confidence interval for RPM lift
+            are not measured. Incremental contribution is unknown.
+          </p>
         </div>
         <div className="card">
           <h3>Outcomes by group</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Metric</th>
-                <th>Page-level</th>
-                <th>Hybrid</th>
-              </tr>
-            </thead>
-            <tbody>
-              {labels.map((n, i) => (
-                <tr key={n}>
-                  <td>
-                    {n} <Hint text={hints[i]} />
-                  </td>
-                  {rows.map((r) => (
-                    <td key={r.name} title={String(r.all[i])}>
-                      {fmt(r.all[i], units[i])}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {table([10, 0, 2, 1, 7, 9])}
+          <div className="note">
+            <small>Hybrid fill thresholds</small>
+            <h3>
+              {breakEven === null
+                ? "Break-even unavailable"
+                : fmt(breakEven, "%") + " to break even"}
+            </h3>
+            <p>
+              {breakEven === null
+                ? "Requires positive request volume and hybrid eCPM."
+                : breakEven > 100
+                  ? "Even full fill cannot match the control."
+                  : "Control RPM ÷ hybrid publisher eCPM. At current prices, fill can fall by " +
+                    (control[0] >= breakEven
+                      ? fmt(control[0] - breakEven, " pp")
+                      : "0 pp") +
+                    " before losing revenue."}
+            </p>
+            <p>
+              <b>Pilot minimum {fmt(floor, "%")}</b> · At most one percentage
+              point below control.
+            </p>
+          </div>
+          <Fold title="More metrics">{table([8, 3, 4, 5, 6, 11])}</Fold>
         </div>
       </div>
       <div className="card mt-5">
-        <h3>Experiment design</h3>
+        <h3>Media.net economics per 1,000 eligible requests</h3>
         <p>
-          Randomise comparable traffic between page-level control and hybrid
-          treatment. Hold bids and campaign rules constant. Predefine guardrails
-          and sample size. Evaluate uncertainty before rollout. Track advertiser
-          clicks separately from publisher revenue and processing cost.
+          Processing costs {fmt(control[6], "₹")} → {fmt(treatment[6], "₹")} (
+          {signed(extra, "₹")}). For a positive contribution change, incremental
+          platform income must exceed the processing cost change plus other
+          incremental costs. Publisher revenue does not establish platform
+          income.
         </p>
+        <Fold title="How we decide">
+          <p>
+            Pilot the top 10% of multi-topic buying guides by traffic. Randomise
+            sessions 50/50 within publisher and device type. Keep all slots
+            together and hold floors and campaign rules fixed. Size for a 3%
+            relative RPM lift at 80% power and 5% significance. Allow time for
+            conversions.
+          </p>
+          <p className="mt-3">
+            Expand only if the entire 95% confidence interval for RPM lift is
+            above zero, contribution per 1,000 requests rises and all guardrails
+            pass. Hold if fill declines more than 1 percentage point or results
+            are inconclusive. Pause at ≥10 ms added P99 or a relative CPA rise
+            above 5%. Roll back for sustained excess latency, persistent CPA
+            harm or any confirmed safety breach. A single latency snapshot
+            cannot establish duration.
+          </p>
+        </Fold>
       </div>
     </>
   );
@@ -569,7 +638,7 @@ const methods = [
   ],
   [
     "MVP and future scope",
-    "MVP covers editorial text, stable mappings, page and section profiles, caching, campaign suitability, auction integration, fallback and performance simulation. Later work could cover infinite feeds, images and video, richer publisher integrations, personalised bid optimisation with consent, independent verification and premium contextual deals.",
+    "Pilot English in-article display ads on high-traffic multi-topic buying guides and product comparisons with stable placement IDs. Reuse page profiles for single-topic content. Other examples are stress tests. Exclude dynamic feeds, user-generated content, multimedia, behavioural signals and live scroll tracking.",
   ],
   [
     "Data pipeline",
@@ -593,7 +662,7 @@ const methods = [
   ],
   [
     "Rollout and experimentation",
-    "1. Evaluate offline against human labels. 2. Run shadow traffic without affecting delivery. 3. Pilot on limited randomised traffic with stop rules. 4. Expand gradually after statistical review.",
+    "Target the top 10% of multi-topic guides by traffic. Weeks 1–2: replay historical requests with blind reviews and identical bids. Weeks 3–4: launch to 5% of eligible sessions. Weeks 5–8 or longer: controlled A/B test. From week 9, expand one publisher group at a time only after RPM, contribution and guardrails pass. Keep a control group.",
   ],
   [
     "Technical references",

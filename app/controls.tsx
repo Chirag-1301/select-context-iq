@@ -1,7 +1,15 @@
 import { useState, useEffect, useRef } from "react";
 import { X, ArrowRight, Info, ChevronDown } from "lucide-react";
 import { articles, scenarios } from "../data";
-import { choose, set, simulate, useDecision, useStore } from "./store";
+import {
+  logPair,
+  editArticle,
+  choose,
+  set,
+  simulate,
+  useDecision,
+  useStore,
+} from "./store";
 import { faults, payloads, type Decision } from "../engine";
 export function Modal({
   title,
@@ -121,18 +129,19 @@ export function Picker() {
   );
 }
 export const stages = [
-  "URL discovery",
+  "Content discovery",
   "Content extraction",
-  "Section classification",
-  "Safety evaluation",
-  "Cache write",
+  "Section mapping",
+  "Semantic classification",
+  "Brand safety",
+  "Hybrid cache",
 ];
 export function Background() {
   const { phase, ready, a, cache } = useStore();
   useEffect(() => {
     if (phase < 0) return;
     const id = setTimeout(() => {
-      if (phase < 4) set({ phase: phase + 1 });
+      if (phase < stages.length - 1) set({ phase: phase + 1 });
       else {
         const next = new Map(cache);
         next.set(a.url, classify(a));
@@ -146,7 +155,7 @@ export function Background() {
       className="pink my-3"
       disabled={phase >= 0}
       onClick={() =>
-        ready ? set({ ready: false, fault: 0 }) : set({ phase: 0 })
+        ready ? (set({ ready: false, fault: 0 }), logPair()) : set({ phase: 0 })
       }
     >
       {ready
@@ -160,14 +169,17 @@ export function Background() {
 }
 import { classify } from "../engine";
 export function Cache({ shared = false }: { shared?: boolean }) {
-  const { d, fault, ready } = useDecision();
+  const { d, fault, ready, a } = useDecision();
   return (
     <>
       <label>
-        Request condition{" "}
+        Test fallback{" "}
         <select
-          value={d.status === "Miss" ? 1 : fault}
-          onChange={(e) => simulate(+e.target.value)}
+          value={d.status === "Miss" ? 1 : d.status === "Stale" ? 2 : fault}
+          onChange={(e) => {
+            simulate(+e.target.value);
+            logPair();
+          }}
         >
           {faults.map((f, i) => (
             <option key={f} value={i}>
@@ -182,7 +194,16 @@ export function Cache({ shared = false }: { shared?: boolean }) {
           ? "· Shared context cache"
           : d.source + " · " + d.latency + " ms simulated"}
       </p>
-      {!shared && ["Miss", "Stale"].includes(d.status) && <Background />}
+      <p>
+        Content version {a.version} · {d.fallback || "Current profile"}
+        {d.status !== "Hit" && !ready ? " · Refresh queued" : ""}
+      </p>
+      <button className="pill my-2" onClick={editArticle}>
+        Simulate article edit
+      </button>
+      {!shared && ["Miss", "Stale", "Timeout"].includes(d.status) && (
+        <Background />
+      )}
       <pre suppressHydrationWarning>
         {JSON.stringify(
           ready
@@ -257,9 +278,13 @@ export function Auction({ decision }: { decision?: Decision }) {
   return (
     <>
       <p>
-        Simplified auction · CPC bid × adjusted CTR × 1,000 or direct CPM. A
-        relevance score of 50 is neutral. Each point shifts baseline CTR by 1%
-        relative, capped at ±45%.
+        Page safety → product evidence and a minimum auction score of{" "}
+        {d.minScore}/100 → expected CPM. Product, topic, intent and page context
+        carry up to 40, 30, 20 and 10 points. Round the sum before adjusting
+        CTR. A relevance score of 50 is neutral. Each point shifts baseline CTR
+        by 1% relative, capped at ±45%. This simplified auction uses CPC bid ×
+        adjusted CTR × 1,000 or direct CPM. External buyers control their own
+        bids.
       </p>
       {d.list.map((c) => (
         <div key={c.id} className="note">
@@ -270,16 +295,60 @@ export function Auction({ decision }: { decision?: Decision }) {
             Product + topic + intent + page ={" "}
             {c.parts.map((x) => +x.toFixed(1)).join(" + ")} ≈ {c.score}
           </p>
-          {c.kind === "CPC" ? (
-            <>
-              ₹{c.bid} × ({c.ctr} × {c.modifier.toFixed(2)}) × 1,000
-            </>
+          {c.reason !== "Eligible" ? (
+            <p>
+              Excluded from ranking · ₹{c.bid} {c.kind} bid
+            </p>
           ) : (
-            <>CPM ₹{c.bid}</>
-          )}{" "}
-          = ₹{c.expected.toFixed(2)}
+            <>
+              {c.kind === "CPC" ? (
+                <>
+                  CTR {(c.ctr * 100).toFixed(2)}% × {c.modifier.toFixed(2)} ={" "}
+                  {(c.predicted * 100).toFixed(3)}%<br />₹{c.bid} ×{" "}
+                  {+c.predicted.toFixed(8)} × 1,000
+                </>
+              ) : (
+                <>CPM ₹{c.bid}</>
+              )}{" "}
+              = ₹{c.expected.toFixed(2)}
+            </>
+          )}
         </div>
       ))}
     </>
+  );
+}
+
+export function AuctionLog() {
+  const logs = useStore((s) => s.logs);
+  return (
+    <Fold title={"Auction log · " + logs.length + " simulated requests"}>
+      <p>
+        Run a paired example for the selected placement. Each event records
+        control and treatment separately, even on fallback. Performance uses
+        separate aggregate assumptions.
+      </p>
+      <button className="purple my-3" onClick={logPair}>
+        Run paired requests
+      </button>
+      {logs
+        .slice()
+        .reverse()
+        .map((l) => (
+          <div key={l.id} className="note">
+            <b>
+              {l.strategy} · {l.winner || "No fill"} · {l.delivery}
+            </b>
+            <p>
+              {l.id} · {l.slot} · v{l.version} · Cache {l.cache} · {l.latency}{" "}
+              ms simulated
+            </p>
+            <p>
+              {l.safety} · Auction score {l.score ?? "—"} · Bid {l.bid} ·
+              Fallback {l.fallback || "None"}
+            </p>
+          </div>
+        ))}
+    </Fold>
   );
 }

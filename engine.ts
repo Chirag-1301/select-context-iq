@@ -160,6 +160,7 @@ export function classify(a: Article, threshold = 0.35, now = Date.now()) {
   );
   return {
     key: a.url,
+    version: a.version,
     page: profile(
       a.title +
         " " +
@@ -193,6 +194,7 @@ export const faults = [
   "Missing section mapping",
   "Service timeout",
 ];
+export const cutoff = 45;
 export function decide(
   a: Article,
   slot: number,
@@ -202,7 +204,7 @@ export function decide(
   bids: Bids = {},
   approved = false,
   bound = 0.45,
-  minScore = 45,
+  minScore = cutoff,
 ) {
   const entry = cache.get(a.url);
   const status =
@@ -211,6 +213,8 @@ export function decide(
       : fault === 1 || !entry
         ? "Miss"
         : fault === 2 ||
+            entry.version !== a.version ||
+            !Array.isArray(entry.page?.safety) ||
             entry.model !== "rules-1" ||
             entry.hash !== a.hash ||
             entry.expires <= Date.now()
@@ -290,17 +294,26 @@ export function decide(
     list,
     winner,
     latency,
+    minScore,
+    delivery: winner ? "Simulated delivery" : "No fill",
+    fallback: !page
+      ? status + " · unverified page safety"
+      : fault === 3
+        ? "Missing section mapping"
+        : !winner
+          ? "No eligible bid"
+          : null,
     hybrid,
     reason:
       status !== "Hit"
-        ? "Existing safety controls and baseline targeting continue. " +
+        ? "Page safety unverified. Withhold bids requiring verification. No fill. " +
           (status === "Timeout"
-            ? "Context lookup bypassed."
+            ? "Context lookup bypassed. Refresh queued."
             : "Reclassification queued.")
         : fault === 3
           ? "Mapping unavailable. Using page context."
           : !winner
-            ? "No strong contextual match. Existing targeting applies."
+            ? "No strong contextual match. No eligible bid remains, so this simulation records no fill."
             : page?.safety.length
               ? "Relevant locally. Restricted by page-level safety. Only campaigns whose own policies permit this coverage can compete."
               : page?.technique
@@ -347,7 +360,13 @@ export function payloads(a: Article, d: Decision, partner: boolean) {
   };
   const base = {
     id: "demo-" + a.id + "-" + d.slot,
-    site: { publisher: { name: a.publisher }, page: a.url },
+    site: {
+      publisher: {
+        id: a.publisher === "The Endurance Journal" ? "endurance" : "daily",
+        name: a.publisher,
+      },
+      page: a.url,
+    },
     imp: [imp],
   };
   const cat =
@@ -357,7 +376,7 @@ export function payloads(a: Article, d: Decision, partner: boolean) {
           .filter(Boolean)
       : [];
   return [
-    base,
+    { ...base, contentVersion: a.version },
     {
       category: d.page?.category,
       local: d.local?.topic,
@@ -388,5 +407,73 @@ export function metrics(n: number, fill: number, ctr: number, ecpm: number) {
     clicks: (impressions * ctr) / 100,
     revenue,
     rpm: n ? (revenue / n) * 1000 : 0,
+  };
+}
+
+export const scenariosRPM = [
+  [90, 0.5, 100, 0, 3, 97, 0.3],
+  [90, 0.6, 110, 0, 6, 95, 0.46],
+  [78, 0.65, 110, 0, 7, 92, 0.46],
+  [90, 0.6, 110, 3, 14, 82, 0.65],
+];
+
+type Evidence = {
+  lower95?: number;
+  contribution?: number;
+  cpaRise?: number;
+  persistentCPA?: boolean;
+  sustainedLatency?: boolean;
+};
+export function experiment(
+  n: number,
+  control: number[],
+  treatment: number[],
+  e: Evidence = {},
+) {
+  const group = (x: number[]) => metrics(n, x[0], x[1], x[2]);
+  const a = group(control),
+    b = group(treatment);
+  const breakEven =
+    n > 0 && treatment[2] > 0 ? (a.rpm / treatment[2]) * 100 : null;
+  const floor = Math.max(0, control[0] - 1);
+  const added = treatment[4] - control[4];
+  const extra = treatment[6] - control[6];
+  const cpaFail = e.cpaRise !== undefined && e.cpaRise > 5;
+  const latencyFail = added >= 10;
+  const decision =
+    treatment[3] > 0 ||
+    (latencyFail && e.sustainedLatency) ||
+    (cpaFail && e.persistentCPA)
+      ? "Roll back to page-level targeting"
+      : latencyFail || cpaFail
+        ? "Pause and investigate"
+        : !n || control[3] > 0
+          ? "Hold. Check the control and request volume."
+          : b.rpm < a.rpm &&
+              treatment[0] < control[0] &&
+              treatment[2] > control[2]
+            ? "Hold. Fewer filled slots outweigh higher eCPM."
+            : treatment[0] < floor
+              ? "Hold. Fill fell by more than one percentage point."
+              : b.rpm <= a.rpm || !a.rpm
+                ? "Hold. Positive relative RPM lift is unproven."
+                : (e.lower95 !== undefined && e.lower95 <= 0) ||
+                    (e.contribution !== undefined && e.contribution <= 0)
+                  ? "Hold. Expansion criteria are unmet."
+                  : e.lower95 !== undefined &&
+                      e.contribution !== undefined &&
+                      e.cpaRise !== undefined
+                    ? "Expand"
+                    : "Promising. Run a controlled test.";
+  return {
+    a,
+    b,
+    breakEven,
+    floor,
+    added,
+    extra,
+    decision,
+    change: b.revenue - a.revenue,
+    lift: a.rpm ? (b.rpm / a.rpm - 1) * 100 : null,
   };
 }
