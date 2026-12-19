@@ -90,7 +90,7 @@ function Creative({
       ) : (
         <img
           alt=""
-          src={"/" + [5, 0, 0, 8, 10, 8, 9, 9, 9, 11, 11, 4][c.id] + ".jpg"}
+          src={"/" + [5, 0, 0, 8, 10, 8, 9, 9, 9, 11, 11, 4, 1][c.id] + ".jpg"}
         />
       )}
     </motion.div>
@@ -340,10 +340,21 @@ export default function Simulator() {
   }
   useEffect(() => {
     if (!useStore.getState().seen) {
-      set({
-        seen: true,
-        auto: !matchMedia("(prefers-reduced-motion: reduce)").matches,
-      });
+      let first = true;
+      try {
+        first = !localStorage.getItem("iq-tour-v2");
+      } catch {}
+      if (
+        first &&
+        useStore.getState().a === articles[0] &&
+        !useStore.getState().hybrid
+      )
+        startTour();
+      else
+        set({
+          seen: true,
+          auto: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+        });
     }
     document.addEventListener("pointerdown", pause, true);
     document.addEventListener("keydown", pause, true);
@@ -361,9 +372,6 @@ export default function Simulator() {
       setTimeout(() => set({ hybrid: true }), 4600),
       setTimeout(() => {
         set({ auto: false });
-        try {
-          if (!localStorage.getItem("iq-tour")) startTour();
-        } catch {}
       }, 10500),
     ];
     return () => ids.forEach(clearTimeout);
@@ -392,7 +400,7 @@ export default function Simulator() {
       go(tour ? 1 : 0, false);
       set({ hybrid: tour >= 2 });
       try {
-        localStorage.setItem("iq-tour", "1");
+        localStorage.setItem("iq-tour-v2", "1");
       } catch {}
     }
   }, [tour]);
@@ -453,6 +461,10 @@ export default function Simulator() {
               <span className="row">
                 {i ? <Layers /> : <FileText />}
                 {n}
+              </span>
+              <span className="choiceWinner">
+                {(i ? compared[slot].local : compared[slot].page).winner
+                  ?.brand || "Baseline"}
               </span>
             </button>
           ))}
@@ -540,7 +552,7 @@ export default function Simulator() {
                     <p>
                       {s.text
                         .split(
-                          /(GPS|running watch|pace\b|heart rate|running shoes|footwear|hydration|electrolyte drinks|flights|hotels?|laptops?|attack|headphones|smartphone)/gi,
+                          /(running coach|hill repeats|training program\b|GPS|running watch|pace\b|heart rate|running shoes|footwear|hydration|electrolyte drinks|flights|hotels?|laptops?|attack|headphones|smartphone)/gi,
                         )
                         .map((t, j) =>
                           j % 2 && v.local ? <mark key={j}>{t}</mark> : t,
@@ -625,7 +637,10 @@ function Tour({ step }: { step: number }) {
             : ".publisher",
       )!;
       const rect = el.getBoundingClientRect(),
-        height = Math.min(rect.height, innerHeight - 325);
+        height = Math.min(
+          rect.height,
+          innerHeight - (innerWidth - rect.right > 390 ? 64 : 325),
+        );
       window.scrollBy(0, rect.top - 32);
       const b = el.getBoundingClientRect();
       R({ left: b.left, top: b.top, width: b.width, height });

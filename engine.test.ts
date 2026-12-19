@@ -19,8 +19,17 @@ test("safety before bid and advertiser-specific policies", () => {
   assert.match(d.list.find((c) => c.id === 3)!.reason, /Accident/);
 });
 test("conditional review and hard exclusion", () => {
-  assert.notEqual(decide(hill, 0, true, cache).winner?.id, 0);
-  assert.equal(decide(hill, 0, true, cache, 0, {}, true).winner?.id, 0);
+  assert.deepEqual(
+    [0, 1, 2].map((slot) => decide(hill, slot, true, cache).winner?.brand),
+    ["PeakForm", "PeakForm", "Garmin"],
+  );
+  assert.deepEqual(
+    [0, 1, 2].map(
+      (slot) => decide(hill, slot, true, cache, 0, {}, true).winner?.brand,
+    ),
+    ["PeakForm", "Nike", "Garmin"],
+  );
+  assert.equal(decide(hill, 1, true, cache, 0, {}, true).winner?.id, 0);
   const a = article("x", "Armed attack leaves several injured", "", 2, [
     ["A", "Running shoes", "Attack uphill"],
   ]);

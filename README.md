@@ -8,7 +8,7 @@ Independent APM case study for IIM Bangalore. The baseline is illustrative. No a
 
 Use Node.js 22.14+ or 24 and npm. Run `npm ci`, then `npm run dev`. Open http://localhost:3000. No API keys, accounts, environment files, remote database or exchange are needed. The app uses a local dictionary, memory cache and simulated auctions. Browser storage records tour completion only. Reloading clears the session.
 
-The first unattended demo focuses on Watches before switching to Hybrid. First-time viewers then see a dismissible tour. Manual input interrupts autoplay. Reduced motion starts with manual controls. Use Take a tour or Replay at any time.
+First-time viewers see a four-step guided tour. Replay demonstrates the change from page to hybrid targeting beside the watch content. Manual input interrupts autoplay. Reduced motion starts with manual controls. Use Take a tour or Replay at any time.
 
 ## Build and deploy
 

@@ -1,4 +1,4 @@
-require("node:fs").mkdirSync("screenshots",{recursive:true});
+require("node:fs").mkdirSync("screenshots", { recursive: true });
 const { chromium } = require("playwright"),
   assert = require("node:assert/strict");
 (async () => {
@@ -25,7 +25,14 @@ const { chromium } = require("playwright"),
       console.log(name);
     };
     await p.goto(url, { timeout: 60000 });
-    await p.waitForTimeout(900);
+    await p.locator(".tip").waitFor();
+    const icon = await p
+      .locator('link[rel="icon"]')
+      .last()
+      .getAttribute("href");
+    assert.ok((await p.request.get(new URL(icon, url).href)).ok());
+    await click("Skip tour");
+    await p.waitForTimeout(500);
     for (const [width, height] of [
       [390, 844],
       [768, 1024],
@@ -38,7 +45,11 @@ const { chromium } = require("playwright"),
       await shot(width + "x" + height);
     }
     await p.locator(".slots button").nth(2).click();
-    await click("Hybrid targeting");
+    await p.locator(".switch button").nth(1).click();
+    assert.deepEqual(await p.locator(".choiceWinner").allTextContents(), [
+      "Nike",
+      "Garmin",
+    ]);
     await p.getByText("Why Garmin?").waitFor();
     await p.waitForTimeout(650);
     await shot("hybrid");
@@ -53,6 +64,8 @@ const { chromium } = require("playwright"),
     await click("Simulate next ad request");
     await p.getByText("Why Vertex?").waitFor();
     await click("Keyword ambiguity");
+    await p.getByText("Why PeakForm?").waitFor();
+    await p.locator(".slots button").nth(2).click();
     await click("Review recommendation");
     await click("Approve simulated exception");
     await p.getByText("Why Nike?").waitFor();

@@ -142,7 +142,7 @@ export const articles = [
       [
         "Stride",
         "Shorten your stride",
-        "Experienced marathon runners recommend shortening their stride and maintaining a steady cadence while running uphill.",
+        "Experienced marathon runners recommend shortening their stride and maintaining a steady cadence while running uphill. A running coach can build hill repeats into a weekly training program.",
       ],
       [
         "Grip",
@@ -150,9 +150,9 @@ export const articles = [
         "Running shoes with reliable grip help maintain a stable footing when the road turns steep.",
       ],
       [
-        "Form",
-        "Relax your shoulders",
-        "On a long hill, keep your running posture tall. A small forward lean helps runners stay balanced.",
+        "Pacing",
+        "Measure your uphill effort",
+        "Use a GPS running watch to compare your pace and heart rate on successive climbs. Keep your effort steady as the slope changes.",
       ],
     ],
   ),

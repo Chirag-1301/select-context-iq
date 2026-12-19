@@ -12,7 +12,7 @@ const rows = [
   [
     "Nike",
     "Running footwear",
-    "shoes?|footwear|cushioning|stride|grip",
+    "shoes?|footwear|cushioning|grip",
     "Every kilometre counts.",
     "Discover performance running shoes.",
     "Explore collection",
@@ -72,6 +72,14 @@ const rows = [
     "sports equipment|gym|tennis|cricket|football",
     "Game on.",
   ],
+  [
+    "PeakForm",
+    "Athlete training programs",
+    "hill repeats|training programs?|running coach|stride drills|hill training",
+    "Climb stronger.",
+    "Weekly workouts with a running coach.",
+    "Explore training",
+  ],
 ];
 export const campaigns = rows.map(
   ([brand, product, terms, line, copy, action], id) => ({
@@ -82,11 +90,11 @@ export const campaigns = rows.map(
     line,
     copy: copy || "Discover " + product.toLowerCase() + ".",
     action: action || "Explore",
-    cat: [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 4, 0][id],
+    cat: [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 4, 0, 0][id],
     objective: "Consideration",
     intent: "Product research",
     active: true,
-    bid: [22, 21, 20, 25, 18][id] || 19,
+    bid: id === 12 ? 21.5 : [22, 21, 20, 25, 18][id] || 19,
     kind: id === 10 ? "CPM" : "CPC",
     ctr: 0.005,
     policy: {
@@ -217,10 +225,7 @@ export function decide(
     page && ctx
       ? campaigns
           .filter(
-            (c) =>
-              page.cats.includes(c.cat) &&
-              (page.topics.includes(c.id) ||
-                (c.id < 3 && page.topics.some((i) => i < 3))),
+            (c) => page.cats.includes(c.cat) && page.topics.includes(c.id),
           )
           .map((c) => {
             const hard = c.policy.hard.find(
@@ -249,8 +254,7 @@ export function decide(
                 ? "Restricted · attack"
                 : !c.active
                   ? "Unavailable"
-                  : !matched &&
-                      !(broad && c.id < 3 && page.topics.some((i) => i < 3))
+                  : !matched && !(broad && c.cat === 0)
                     ? "Outside target"
                     : "Eligible";
             const bid = bids[c.id] ?? c.bid;
@@ -302,7 +306,17 @@ export function decide(
                 ? "Attack refers to a running technique in this context. " +
                   (approved
                     ? "The approved exception allows Nike to compete."
-                    : "Nike remains restricted pending approval.")
+                    : "Nike remains restricted pending approval.") +
+                  " " +
+                  winner.brand +
+                  " wins on expected value " +
+                  (local
+                    ? local.topics.includes(winner.id)
+                      ? "with a local match for “" +
+                        local.terms[winner.id][0] +
+                        "”."
+                      : "among the remaining sports campaigns. No eligible product matches this section directly."
+                    : "across the page. Hybrid targeting also considers each section.")
                 : !Object.keys(data!.sections).length
                   ? "Page context is sufficient. Additional slot profiles are unnecessary."
                   : !local

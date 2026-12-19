@@ -1105,3 +1105,29 @@ select {
     0 0
   );
 }
+.switch button {
+  flex-direction: column;
+  gap: 1px;
+  padding-block: 5px;
+  line-height: 1.28;
+}
+.switch .choiceWinner {
+  font-size: 13px;
+  font-weight: 800;
+}
+.switch button[aria-pressed="false"] .choiceWinner {
+  color: var(--p);
+}
+.brand12 {
+  background: #352175;
+}
+@media (max-width: 420px) {
+  .switch button,
+  .switch .choiceWinner {
+    font-size: 12px;
+  }
+  .switch button svg {
+    display: none;
+  }
+}
+body:has(.overlay) .toolbar { position: static; }
