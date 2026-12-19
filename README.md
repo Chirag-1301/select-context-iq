@@ -1,6 +1,6 @@
 # SELECT | Context IQ
 
-[Live prototype](https://select-context-iq-apm.restedfluke129.chatgpt.site) · [Screenshots](screenshots/)
+[Live prototype](https://select-context-iq.vercel.app/) · [Screenshots](screenshots/)
 
 Independent APM case study for IIM Bangalore. The baseline is illustrative. No affiliation or endorsement by Media.net or featured brands is implied.
 
@@ -8,7 +8,7 @@ Independent APM case study for IIM Bangalore. The baseline is illustrative. No a
 
 Use Node.js 22.14+ or 24 and npm. Run `npm ci`, then `npm run dev`. Open http://localhost:3000. No API keys, accounts, environment files, remote database or exchange are needed. The app uses a local dictionary, memory cache and simulated auctions. Browser storage records tour completion only. Reloading clears the session.
 
-First-time viewers see a four-step guided tour. Replay demonstrates the change from page to hybrid targeting beside the watch content. Manual input interrupts autoplay. Reduced motion starts with manual controls. Use Take a tour or Replay at any time.
+First-time viewers see a five-step guided tour. The simulator opens on the watch placement and compares two simultaneous auctions for the same paragraph. Replay moves through the three placements. Manual input interrupts autoplay. Reduced motion starts with manual controls. Use Take a tour or Replay at any time.
 
 ## Build and deploy
 
@@ -19,7 +19,8 @@ To deploy with GitHub and Vercel, create an empty GitHub repository, commit the 
 ## Design and limits
 
 - data.ts defines the synthetic fixtures. engine.ts holds the cache schema, classifier, policy filters, scoring, CPC/CPM comparison, OpenRTB preview and experiment maths. app/store.ts manages the shared Zustand session. The existing ad server retains auction execution, budgets, pacing, frequency controls, pricing and delivery.
-- Product-vector cosine distance above 0.35 triggers section profiles. Product, topic, intent and page alignment carry 40/30/20/10 points. A score of 50 leaves CPC CTR unchanged. The relative modifier is bounded at ±45%. The comparison counts changed campaigns scoring higher on the same local profile.
+- Product-vector cosine distance above 0.35 triggers section profiles. Product, topic, intent and page alignment carry 40/30/20/10 points. A score of 50 leaves CPC CTR unchanged. The relative modifier is bounded at ±45%. The comparison counts changed campaigns scoring higher on the same local profile. Both winners are evaluated against that profile after selection. Fallbacks do not count as improvements.
+- Each auction requires product evidence in its own input and at least 45 points by default. Change the minScore parameter of decide to explore this assumption. A high bid never bypasses these requirements. For the uphill article, Nike requires a conditional exception. Before approval, the hybrid footwear slot falls back. After approval, PeakForm, Nike and Garmin match coaching, footwear and pacing respectively.
 - The one-hour TTL, relevance weights, bids, traffic, timings and costs are assumptions. No statistical or production claims are made. The classifier recognises a limited English vocabulary and cannot be used as a production safety system. Cache reprocessing is manually advanced for inspection. No actual DSP traffic occurs.
 - OpenRTB 2.6 Content.cat and cattax use IAB Content Taxonomy 1.0. The private partner-only extension is illustrative. See the methodology screen for references.
 

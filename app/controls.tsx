@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { X, ArrowRight, Info, ChevronDown } from "lucide-react";
 import { articles, scenarios } from "../data";
 import { choose, set, simulate, useDecision, useStore } from "./store";
-import { faults, payloads } from "../engine";
+import { faults, payloads, type Decision } from "../engine";
 export function Modal({
   title,
   close,
@@ -159,7 +159,7 @@ export function Background() {
   );
 }
 import { classify } from "../engine";
-export function Cache() {
+export function Cache({ shared = false }: { shared?: boolean }) {
   const { d, fault, ready } = useDecision();
   return (
     <>
@@ -177,9 +177,12 @@ export function Cache() {
         </select>
       </label>
       <p>
-        {d.status} · {d.source} · {d.latency} ms simulated
+        {d.status}{" "}
+        {shared
+          ? "· Shared context cache"
+          : d.source + " · " + d.latency + " ms simulated"}
       </p>
-      {["Miss", "Stale"].includes(d.status) && <Background />}
+      {!shared && ["Miss", "Stale"].includes(d.status) && <Background />}
       <pre suppressHydrationWarning>
         {JSON.stringify(
           ready
@@ -192,8 +195,10 @@ export function Cache() {
     </>
   );
 }
-export function Request() {
-  const { a, d } = useDecision(),
+export function Request({ decision }: { decision?: Decision }) {
+  const state = useDecision();
+  const d = decision ?? state.d;
+  const { a } = state,
     [tab, T] = useState(0),
     [partner, P] = useState(0),
     [copied, C] = useState(false);
@@ -245,8 +250,10 @@ export function Request() {
     </Fold>
   );
 }
-export function Auction() {
-  const { d } = useDecision();
+export function Auction({ decision }: { decision?: Decision }) {
+  const state = useDecision();
+  const d = decision ?? state.d;
+
   return (
     <>
       <p>

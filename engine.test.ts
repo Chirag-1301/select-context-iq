@@ -21,7 +21,7 @@ test("safety before bid and advertiser-specific policies", () => {
 test("conditional review and hard exclusion", () => {
   assert.deepEqual(
     [0, 1, 2].map((slot) => decide(hill, slot, true, cache).winner?.brand),
-    ["PeakForm", "PeakForm", "Garmin"],
+    ["PeakForm", undefined, "Garmin"],
   );
   assert.deepEqual(
     [0, 1, 2].map(
@@ -51,7 +51,8 @@ test("timeout", () =>
 test("score bounds and economic override", () => {
   const d = decide(guide, 1, true, cache, 0, { 0: 100 });
   assert.ok(d.list.every((c) => c.score >= 0 && c.score <= 100));
-  assert.equal(d.winner?.id, 0);
+  assert.equal(d.winner?.id, 1);
+  assert.equal(decide(guide, 1, false, cache, 0, { 1: 100 }).winner?.id, 1);
 });
 test("CPC and CPM", () => {
   assert.equal(value("CPC", 20, 0.005), 100);
@@ -77,4 +78,29 @@ test("outgoing allowlist", () => {
     assert.equal(json.includes("context_iq"), approved);
     assert.ok(!json.includes("Nike") && !json.includes("bid"));
   }
+});
+test("a sports bid cannot bypass missing local evidence", () => {
+  const d = decide(hill, 1, true, cache, 0, { 1: 1e6, 12: 1e6 });
+  assert.equal(d.winner, undefined);
+  assert.match(d.reason, /No strong contextual match/);
+  assert.equal(
+    decide(hill, 1, true, cache, 0, { 1: 1e6 }, true).winner?.brand,
+    "Nike",
+  );
+});
+test("page-only ranking is independent of slot mapping", () => {
+  const altered = classify(guide);
+  altered.sections = {};
+  const base = decide(guide, 1, false, cache);
+  assert.deepEqual(
+    decide(guide, 1, false, new Map([[guide.url, altered]])).list,
+    base.list,
+  );
+  assert.equal(base.local, undefined);
+});
+test("a configurable relevance floor can reject all candidates", () => {
+  assert.equal(
+    decide(guide, 0, false, cache, 0, {}, false, 0.45, 90).winner,
+    undefined,
+  );
 });

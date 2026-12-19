@@ -77,7 +77,7 @@ const rows = [
     "Athlete training programs",
     "hill repeats|training programs?|running coach|stride drills|hill training",
     "Climb stronger.",
-    "Weekly workouts with a running coach.",
+    "Personalised training programmes for distance runners.",
     "Explore training",
   ],
 ];
@@ -202,6 +202,7 @@ export function decide(
   bids: Bids = {},
   approved = false,
   bound = 0.45,
+  minScore = 45,
 ) {
   const entry = cache.get(a.url);
   const status =
@@ -254,8 +255,8 @@ export function decide(
                 ? "Restricted · attack"
                 : !c.active
                   ? "Unavailable"
-                  : !matched && !(broad && c.cat === 0)
-                    ? "Outside target"
+                  : !matched || score < minScore
+                    ? "Insufficient relevance"
                     : "Eligible";
             const bid = bids[c.id] ?? c.bid;
             const modifier =

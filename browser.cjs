@@ -10,6 +10,9 @@ const { chromium } = require("playwright"),
     const p = await b.newPage({ reducedMotion: "reduce" });
     p.setDefaultTimeout(6000);
     const errors = [];
+    p.on("console", (m) => {
+      if (m.type() === "error") errors.push(m.text());
+    });
     p.on("pageerror", (e) => errors.push(e.message));
     const url = process.env.BASE_URL || "http://localhost:3000";
     const click = (name) => p.getByText(name, { exact: true }).first().click();
@@ -32,6 +35,15 @@ const { chromium } = require("playwright"),
       .getAttribute("href");
     assert.ok((await p.request.get(new URL(icon, url).href)).ok());
     await click("Skip tour");
+    await p.reload();
+    await p.waitForTimeout(600);
+    assert.equal(await p.locator(".tip").count(), 0);
+    const winners = async (pair) =>
+      assert.deepEqual(
+        await p.locator(".result .outcome h3").allTextContents(),
+        pair.map((b) => (b ? "Why " + b + "?" : "Existing targeting")),
+      );
+    await winners(["Nike", "Garmin"]);
     await p.waitForTimeout(500);
     for (const [width, height] of [
       [390, 844],
@@ -44,42 +56,55 @@ const { chromium } = require("playwright"),
       await p.setViewportSize({ width, height });
       await shot(width + "x" + height);
     }
-    await p.locator(".slots button").nth(2).click();
-    await p.locator(".switch button").nth(1).click();
-    assert.deepEqual(await p.locator(".choiceWinner").allTextContents(), [
-      "Nike",
-      "Garmin",
-    ]);
-    await p.getByText("Why Garmin?").waitFor();
-    await p.waitForTimeout(650);
+    const slot = async (i) => p.locator(".slots button").nth(i).click();
+    await slot(1);
+    await winners(["Nike", "Nike"]);
+    await slot(3);
+    await winners(["Nike", "Gatorade"]);
+    await slot(2);
+    await click("Campaign relevance comparison");
+    await p.locator(".duo").scrollIntoViewIfNeeded();
     await shot("hybrid");
-    await click("View comparison");
-    await p.keyboard.press("Escape");
+    await click("Campaign relevance comparison");
     await click("Single-topic article");
-    await p.getByText(/Additional section profiles/).waitFor();
+    await winners(["Nike", "Nike"]);
     await click("Brand safety");
-    await p.getByText("Why Haven?").waitFor();
+    await winners(["Haven", "Haven"]);
     await click("Breaking news");
+    await winners([null, null]);
     await click("Simulate background classification");
     await click("Simulate next ad request");
-    await p.getByText("Why Vertex?").waitFor();
+    await winners(["Vertex", "Vertex"]);
     await click("Keyword ambiguity");
-    await p.getByText("Why PeakForm?").waitFor();
-    await p.locator(".slots button").nth(2).click();
+    await winners(["PeakForm", null]);
     await click("Review recommendation");
     await click("Approve simulated exception");
-    await p.getByText("Why Nike?").waitFor();
+    await winners(["Nike", "Nike"]);
+    await slot(1);
+    await winners(["Nike", "PeakForm"]);
+    await slot(3);
+    await winners(["Nike", "Garmin"]);
+    await slot(2);
+    await click("Reset exception");
+    await winners(["PeakForm", null]);
     await click("Test your own article");
     await p.locator("dialog select").selectOption("0");
     await click("Analyse article");
-    await p.getByText("Why Aero North?").waitFor();
+    await winners(["Aero North", "Aero North"]);
+    await slot(2);
+    await winners(["Aero North", "Haven"]);
     await click("Reset demo");
-    await p.getByText("Why Nike?").waitFor();
+    await winners(["Nike", "Garmin"]);
     await click("Take a tour");
     await click("Next");
-    await click("Next");
-    await p.getByText("Why Garmin?").waitFor();
+    await p.keyboard.press("ArrowLeft");
+    await click("Skip tour");
+    await click("Take a tour");
+    for (let i = 0; i < 4; i++) await click("Next");
+    await click("Explore simulator");
+    await click("Take a tour");
     await p.keyboard.press("Escape");
+    await p.locator(".tip").waitFor({ state: "hidden" });
     await click("How it works");
     await p.getByText("Run pipeline").waitFor({ timeout: 30000 });
     await click("Ad Server Integration");

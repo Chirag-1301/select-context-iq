@@ -147,12 +147,12 @@ export const articles = [
       [
         "Grip",
         "Find traction",
-        "Running shoes with reliable grip help maintain a stable footing when the road turns steep.",
+        "Choose running shoes with reliable grip for uphill traction. Cushioned performance footwear should provide stability on steep roads.",
       ],
       [
         "Pacing",
         "Measure your uphill effort",
-        "Use a GPS running watch to compare your pace and heart rate on successive climbs. Keep your effort steady as the slope changes.",
+        "Use a GPS running watch to track elevation and compare your pace and heart rate on successive climbs. Keep your effort steady as the slope changes.",
       ],
     ],
   ),

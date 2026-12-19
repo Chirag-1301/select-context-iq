@@ -5,7 +5,7 @@ function initial() {
   return {
     revision: 0,
     a: articles[0],
-    slot: 0,
+    slot: 1,
     hybrid: false,
     bids: {} as Bids,
     approved: false,
@@ -30,7 +30,7 @@ export function choose(a: Article) {
   set({
     revision: useStore.getState().revision + 1,
     a,
-    slot: 0,
+    slot: ["marathon", "uphill"].includes(a.id) ? 1 : 0,
     approved: false,
     auto: false,
     fault: 0,
