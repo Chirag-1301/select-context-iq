@@ -50,17 +50,17 @@ export const articles = [
       [
         "Shoes",
         "Find the right running shoes",
-        "The right pair of running shoes can make a significant difference during marathon training. Look for cushioning, comfort, durability and grip when selecting footwear for long-distance running.",
+        "Look for cushioning, comfort and grip when choosing running shoes for long distances.",
       ],
       [
         "Watches",
         "Track every kilometre",
-        "A GPS-enabled running watch can help runners monitor pace, distance, heart rate, cadence and recovery throughout their training programme.",
+        "A GPS running watch helps you monitor pace, distance and heart rate throughout training.",
       ],
       [
         "Hydration",
         "Plan your race-day hydration",
-        "Long-distance runners often plan hydration stops and consider electrolyte drinks during extended training sessions and endurance events.",
+        "Plan hydration stops and try electrolyte drinks during longer training runs.",
       ],
     ],
   ),

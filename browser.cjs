@@ -18,7 +18,10 @@ const { chromium } = require("playwright"),
     const click = (name) => p.getByText(name, { exact: true }).first().click();
     const shot = async (name) => {
       await p.waitForTimeout(500);
-      await p.screenshot({ path: "screenshots/" + name + ".png" });
+      await p.screenshot({
+        fullPage: true,
+        path: "screenshots/" + name + ".png",
+      });
       assert.ok(
         await p.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -38,12 +41,19 @@ const { chromium } = require("playwright"),
     await p.reload();
     await p.waitForTimeout(600);
     assert.equal(await p.locator(".tip").count(), 0);
-    const winners = async (pair) =>
+    const row = (i) => p.locator(".placement").nth(i);
+    const winners = async (pair, index = 0) =>
       assert.deepEqual(
-        await p.locator(".result .outcome h3").allTextContents(),
-        pair.map((b) => (b ? "Why " + b + "?" : "Existing targeting")),
+        await row(index)
+          .locator(".banner .ad")
+          .evaluateAll((els) =>
+            els.map((el) => el.querySelector("b")?.textContent ?? null),
+          ),
+        pair,
       );
-    await winners(["Nike", "Garmin"]);
+    assert.equal(await p.locator(".placement").count(), 3);
+    assert.equal(await p.locator(".slots").count(), 0);
+    await winners(["Nike", "Garmin"], 1);
     await p.waitForTimeout(500);
     for (const [width, height] of [
       [390, 844],
@@ -55,17 +65,36 @@ const { chromium } = require("playwright"),
     ]) {
       await p.setViewportSize({ width, height });
       await shot(width + "x" + height);
+      for (let i = 0; i < 3; i++) {
+        const texts = await row(i).locator(".paragraph p").allTextContents();
+        assert.equal(texts[0], texts[1]);
+        const ads = await row(i)
+          .locator(".ad")
+          .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().y));
+        if (width >= 768) assert.ok(Math.abs(ads[0] - ads[1]) < 1);
+      }
+      const info = row(1).locator(".infoWrap button");
+      await info.click();
+      const box = await p.locator(".metricBox").boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= width);
+      await p.keyboard.press("Escape");
+      await p.mouse.move(0, 0);
+      await p.evaluate(() => scrollTo(0, 0));
     }
-    const slot = async (i) => p.locator(".slots button").nth(i).click();
-    await slot(1);
     await winners(["Nike", "Nike"]);
-    await slot(3);
-    await winners(["Nike", "Gatorade"]);
-    await slot(2);
-    await click("Campaign relevance comparison");
-    await p.locator(".duo").scrollIntoViewIfNeeded();
+    await winners(["Nike", "Gatorade"], 2);
+    const info = row(1).locator(".infoWrap button");
+    await info.hover();
+    await p.locator(".metricBox").waitFor();
     await shot("hybrid");
+    await p.mouse.move(0, 0);
+    await info.focus();
+    await p.keyboard.press("Enter");
+    await p.locator(".metricBox").waitFor();
+    await p.keyboard.press("Escape");
+    await row(1).getByText("Decision details").click();
     await click("Campaign relevance comparison");
+    await p.keyboard.press("Escape");
     await click("Single-topic article");
     await winners(["Nike", "Nike"]);
     await click("Brand safety");
@@ -76,25 +105,25 @@ const { chromium } = require("playwright"),
     await click("Simulate next ad request");
     await winners(["Vertex", "Vertex"]);
     await click("Keyword ambiguity");
-    await winners(["PeakForm", null]);
+    await winners(["PeakForm", null], 1);
     await click("Review recommendation");
     await click("Approve simulated exception");
-    await winners(["Nike", "Nike"]);
-    await slot(1);
+    await winners(["Nike", "Nike"], 1);
+
     await winners(["Nike", "PeakForm"]);
-    await slot(3);
-    await winners(["Nike", "Garmin"]);
-    await slot(2);
+
+    await winners(["Nike", "Garmin"], 2);
+
     await click("Reset exception");
-    await winners(["PeakForm", null]);
+    await winners(["PeakForm", null], 1);
     await click("Test your own article");
     await p.locator("dialog select").selectOption("0");
     await click("Analyse article");
     await winners(["Aero North", "Aero North"]);
-    await slot(2);
-    await winners(["Aero North", "Haven"]);
+
+    await winners(["Aero North", "Haven"], 1);
     await click("Reset demo");
-    await winners(["Nike", "Garmin"]);
+    await winners(["Nike", "Garmin"], 1);
     await click("Take a tour");
     await click("Next");
     await p.keyboard.press("ArrowLeft");

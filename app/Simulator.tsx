@@ -8,35 +8,18 @@ import {
   ShieldCheck,
   Newspaper,
   TextSearch,
-  Pause,
-  RotateCcw,
+  Info,
   ArrowRight,
-  ArrowLeftRight,
-  ChevronRight,
-  ChevronLeft,
   Mountain,
   Activity,
   Layers,
-  Check,
   ScanText,
-  Globe,
-  Target,
   X,
-  Radio,
 } from "lucide-react";
 import { article, articles, examples, scenarios } from "../data";
 import { Decision } from "../engine";
 import { set, useDecision, useStore, choose, startTour } from "./store";
-import {
-  Auction,
-  Background,
-  Cache,
-  Fold,
-  Hint,
-  Modal,
-  Request,
-  Tabs,
-} from "./controls";
+import { Auction, Background, Cache, Fold, Modal, Request } from "./controls";
 import { Hero } from "./App";
 type Winner = Decision["winner"];
 const icons = [Footprints, FileText, ShieldCheck, Newspaper, TextSearch];
@@ -172,119 +155,297 @@ function comparison(page: Decision, hybrid: Decision) {
     better: left !== undefined && right !== undefined && right > left,
   };
 }
-function Result({
+type Pair = ReturnType<typeof comparison>;
+function Metrics({ pair }: { pair: Pair }) {
+  const [open, show] = useState(false);
+  const [above, placeAbove] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const pinned = useRef(false);
+  const id = "metrics-" + pair.page.section.key;
+  const display = () => {
+    const b = ref.current!.getBoundingClientRect();
+    placeAbove(innerHeight - b.bottom < 325 && b.top > 330);
+    show(true);
+  };
+  const close = () => {
+    pinned.current = false;
+    show(false);
+  };
+  useEffect(() => {
+    if (!open) return;
+    function outside(e: Event) {
+      if (!ref.current?.contains(e.target as Node)) close();
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") close();
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+  const values = (d: Decision) => [
+    d.local?.topic || d.page?.category || "Unavailable",
+    d.ctx?.intent || "—",
+    d.winner ? "Passed" : "Baseline",
+    d.winner ? d.winner.score + "/100" : "—",
+    d.winner ? "₹" + d.winner.expected.toFixed(2) : "—",
+    d.status,
+    d.latency + " ms",
+  ];
+  const a = values(pair.page),
+    b = values(pair.hybrid);
+  return (
+    <div
+      ref={ref}
+      className="infoWrap"
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse") display();
+      }}
+      onPointerLeave={() => {
+        if (!pinned.current) show(false);
+      }}
+      onBlur={close}
+    >
+      <button
+        aria-label={"More metrics for " + pair.page.section.name}
+        aria-expanded={open}
+        aria-controls={id}
+        onFocus={(e) => {
+          if (e.target.matches(":focus-visible")) display();
+        }}
+        onClick={() => {
+          if (pinned.current) close();
+          else {
+            pinned.current = true;
+            display();
+          }
+        }}
+      >
+        <Info />
+      </button>
+      {open && (
+        <div
+          id={id}
+          className={"metricBox " + (above ? "above" : "")}
+          role="region"
+          aria-label="Placement metrics"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th>Page-level</th>
+                <th>Hybrid</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                "Context",
+                "Intent",
+                "Suitability",
+                "Targeting score",
+                "Expected CPM",
+                "Cache",
+                "Latency",
+              ].map((m, i) => (
+                <tr key={m}>
+                  <th>{m}</th>
+                  <td>{a[i]}</td>
+                  <td>{b[i]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>
+            Simulated values. Section fit scores both ads against the same
+            paragraph after the auction.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+function Explanation({ pair, inspect }: { pair: Pair; inspect: () => void }) {
+  const { page, hybrid, left, right, better } = pair;
+  const a = page.winner,
+    b = hybrid.winner;
+  const same = a?.id === b?.id;
+  const term = b && hybrid.local?.terms[b.id]?.[0];
+  const why = !page.page
+    ? page.reason
+    : !b
+      ? hybrid.list.some((c) => c.reason.includes("attack"))
+        ? "Nike is restricted by “attack”. No other eligible campaign matches this paragraph."
+        : hybrid.reason
+      : !hybrid.local
+        ? hybrid.reason
+        : page.page.safety.length
+          ? hybrid.reason
+          : same
+            ? "The page favours " +
+              b.brand +
+              ". This section also matches its " +
+              b.product.toLowerCase() +
+              " campaign."
+            : (a ? a.brand + " wins on the full page. " : "") +
+              "Here, “" +
+              (term === "gps" ? "GPS" : term || hybrid.local.topic) +
+              "” matches " +
+              b.brand +
+              "’s " +
+              b.product.toLowerCase() +
+              " campaign.";
+  const scored = hybrid.local && !!(a || b);
+  return (
+    <div className="why">
+      <div className="row between">
+        <h3>
+          {a?.brand || "Baseline"} → {b?.brand || "Baseline"}
+        </h3>
+        <Metrics pair={pair} />
+      </div>
+      <p>{why}</p>
+      <div className="measure">
+        <div className="row between">
+          <b>{scored ? "Section fit" : "Targeting score"}</b>
+          <span>
+            {!b
+              ? "Fallback"
+              : better
+                ? "Better match"
+                : same
+                  ? "Same match"
+                  : "Different match"}
+          </span>
+        </div>
+        {(scored ? [left, right] : [a?.score, b?.score]).map((n, i) => (
+          <div key={i} className="meter">
+            <span>{i ? "Hybrid" : "Page-level"}</span>
+            <div>
+              <i style={{ width: (n ?? 0) + "%" }} />
+            </div>
+            <b>{n === undefined ? "—" : n + "/100"}</b>
+          </div>
+        ))}
+      </div>
+      {a && b && (
+        <div className="valueLine row between">
+          <span>Expected CPM</span>
+          <b>
+            ₹{a.expected.toFixed(2)} → ₹{b.expected.toFixed(2)}
+          </b>
+        </div>
+      )}
+      <button className="link" onClick={inspect}>
+        Decision details <ArrowRight />
+      </button>
+    </div>
+  );
+}
+function Passage({
   d,
-  fit,
   preview,
 }: {
   d: Decision;
-  fit?: number;
   preview: (c: Winner) => void;
 }) {
-  const { winner: w, local, page } = d;
-  const scope = local?.topic || page?.category || "Unavailable";
+  const terms = d.local
+    ? [...new Set(d.local.terms.flat())].sort((a, b) => b.length - a.length)
+    : [];
+  const parts = terms.length
+    ? d.section.text.split(new RegExp("\\b(" + terms.join("|") + ")\\b", "gi"))
+    : [d.section.text];
   return (
-    <article className={d.hybrid ? "result enhanced" : "result baseline"}>
-      <div className="row between">
-        <h3 className="row">
-          {d.hybrid ? <Layers /> : <FileText />}
-          {d.hybrid ? "Hybrid targeting" : "Page-level targeting"}
-        </h3>
-        <small>
-          {d.source === "Baseline"
-            ? "Fallback"
-            : local
-              ? "Page + section"
-              : "Page only"}
-        </small>
+    <div className={d.hybrid ? "copy enhanced" : "copy baseline"}>
+      <div className="paragraph">
+        <small>{d.hybrid ? "Hybrid targeting" : "Page-level targeting"}</small>
+        <h3>{d.section.name}</h3>
+        <p>{parts.map((v, i) => (i % 2 ? <mark key={i}>{v}</mark> : v))}</p>
       </div>
-      <div className="adlabel">ADVERTISEMENT · SIMULATED</div>
-      <Creative c={w} preview={preview} />
-      <div className="row between outcome">
-        <h3>{w ? "Why " + w.brand + "?" : "Existing targeting"}</h3>
-        {fit !== undefined && (
-          <b className="row">
-            Section fit {fit}/100{" "}
-            <Hint text="Both ads are evaluated against this same section after selection. This illustrative score does not measure clicks or revenue." />
-          </b>
-        )}
+      <div className="banner">
+        <div className="adlabel">ADVERTISEMENT · SIMULATED</div>
+        <Creative c={d.winner} preview={preview} />
       </div>
-      <p>
-        {!w
-          ? d.reason
-          : page?.safety.length
-            ? d.reason
-            : local
-              ? w.brand +
-                " matches “" +
-                local.terms[w.id][0] +
-                "” and leads the eligible campaigns on expected value."
-              : !Object.keys(d.data!.sections).length
-                ? "Page context is sufficient. Additional slot profiles are unnecessary."
-                : w.brand +
-                  " has the highest eligible auction value for the page. The same profile applies to every placement."}
-      </p>
-      <dl>
-        {[
-          "Context used",
-          "Commercial intent",
-          "Brand suitability",
-          "Targeting relevance",
-          "Context cache",
-        ].map((label, i) => (
-          <div className="row between" key={label}>
-            <dt>{label}</dt>
-            <dd>
-              {
-                [
-                  scope,
-                  d.ctx?.intent || "Unavailable",
-                  w ? "Passed" : "Baseline controls",
-                  w ? w.score + "/100" : "—",
-                  d.status + " · " + d.latency + " ms simulated",
-                ][i]
-              }
-            </dd>
+    </div>
+  );
+}
+function Details({ pair }: { pair: Pair }) {
+  const { page, hybrid } = pair;
+  return (
+    <>
+      <div className="duo">
+        {[page, hybrid].map((d) => (
+          <div key={d.source + String(d.hybrid)} className="note">
+            <h3>
+              {d.hybrid ? "Hybrid" : "Page-level"} ·{" "}
+              {d.winner?.brand || "Baseline"}
+            </h3>
+            <p>{d.reason}</p>
+            <Fold title="Auction calculation">
+              <Auction decision={d} />
+            </Fold>
+            <Fold title="Inspect contextual signals">
+              <pre>
+                {JSON.stringify(
+                  { source: d.source, page: d.page, local: d.local },
+                  null,
+                  2,
+                )}
+              </pre>
+            </Fold>
+            <Request decision={d} />
           </div>
         ))}
-      </dl>
-      <Fold title="Why this campaign?">
+      </div>
+      <Fold title="Campaign relevance comparison">
         <p>
-          {w
-            ? w.product +
-              " · " +
-              w.objective +
-              ". " +
-              w.brand +
-              " leads at ₹" +
-              w.expected.toFixed(2) +
-              " expected CPM."
-            : "No eligible contextual recommendation."}{" "}
-          The existing ad server controls auction execution, pricing and
-          delivery.
+          Targeting scores use the information available to each approach.
+          Section fit above compares both winners on the same text. Neither
+          score predicts observed performance.
         </p>
+        {page.list.map((c) => (
+          <div className="note" key={c.id}>
+            <b>
+              {c.brand} · {c.product}
+            </b>
+            {[page, hybrid].map((d) => {
+              const candidate = d.list.find((v) => v.id === c.id)!;
+              return (
+                <div
+                  key={d.source + String(d.hybrid)}
+                  className={"score " + (d.hybrid ? "win" : "")}
+                >
+                  <div className="row between">
+                    <span style={{ color: "inherit" }}>
+                      {d.hybrid ? "Hybrid" : "Page-level"} · {candidate.reason}
+                    </span>
+                    <b>{candidate.score}/100</b>
+                  </div>
+                  <div>
+                    <div style={{ width: candidate.score + "%" }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ))}
       </Fold>
-      <Fold title="Auction calculation">
-        <Auction decision={d} />
-      </Fold>
-      <Fold title="Inspect contextual signals">
-        <pre>{JSON.stringify({ source: d.source, page, local }, null, 2)}</pre>
-      </Fold>
-      <Request decision={d} />
-    </article>
+    </>
   );
 }
 export default function Simulator() {
-  const { a, slot, get, auto, tour, approved, revision, ready } = useDecision();
+  const { a, slot, get, tour, approved, revision, ready } = useDecision();
   const [custom, C] = useState(false),
     [ad, A] = useState<Winner>(),
     [review, R] = useState(false);
   const pairs = a.sections.map((_, i) =>
     comparison(get(i, false), get(i, true)),
   );
-  const { page, hybrid, left, right } = pairs[slot],
-    s = page.section;
-  const go = (i: number) => set({ slot: i, auto: false });
+  const { page } = pairs[slot];
+  const [detail, inspect] = useState<number | null>(null);
   useEffect(() => {
     if (!useStore.getState().seen) {
       set({ seen: true });
@@ -294,30 +455,13 @@ export default function Simulator() {
       } catch {}
       if (first && a === articles[0] && slot === 1) startTour();
     }
-    const pause = (e: Event) => {
-      if (
-        useStore.getState().auto &&
-        !(e.target as HTMLElement)?.closest?.(".replay")
-      )
-        set({ auto: false });
-    };
-    const events = ["pointerdown", "keydown", "wheel"];
-    events.forEach((n) => document.addEventListener(n, pause));
-    return () => events.forEach((n) => document.removeEventListener(n, pause));
   }, []);
   useEffect(() => {
     R(false);
     C(false);
     A(undefined);
+    inspect(null);
   }, [revision]);
-  useEffect(() => {
-    if (!auto || tour >= 0) return;
-    const id = setTimeout(
-      () => (slot === 2 ? set({ auto: false }) : set({ slot: slot + 1 })),
-      3500,
-    );
-    return () => clearTimeout(id);
-  }, [auto, tour, slot]);
   const objections = page.list.filter((c) => c.reason.startsWith("Excluded"));
   return (
     <>
@@ -349,67 +493,20 @@ export default function Simulator() {
           Independent prototype · Simulated data
         </span>
       </div>
-      <div className="story card">
-        <div className="row between storyNav">
-          <div className="row mast">
+
+      <div className="journal">
+        <div>
+          <div className="mast row">
             <Mountain />
             {a.publisher}
           </div>
-          <div className="slots row">
-            <button
-              aria-label="Previous placement"
-              onClick={() => go((slot + 2) % 3)}
-            >
-              <ChevronLeft />
-            </button>
-            {a.sections.map((item, i) => (
-              <button
-                key={item.key}
-                aria-pressed={slot === i}
-                onClick={() => go(i)}
-              >
-                <b>{item.slot}</b>
-                {item.label}
-              </button>
-            ))}
-            <button
-              aria-label="Next placement"
-              onClick={() => go((slot + 1) % 3)}
-            >
-              <ChevronRight />
-            </button>
-          </div>
-          <button
-            className="replay"
-            onClick={() =>
-              auto ? set({ auto: false }) : set({ auto: true, slot: 0 })
-            }
-          >
-            {auto ? <Pause /> : <RotateCcw />}
-            {auto ? "Pause" : "Replay"}
-          </button>
+          <h2>{a.title}</h2>
+          <small>
+            {a.img < 5 ? "Training" : "Features"} &nbsp; · &nbsp; 12 Apr 2026
+            &nbsp; · &nbsp; 4 min read
+          </small>
         </div>
-        <div className="storyBody">
-          <img src={"/" + a.img + ".jpg"} alt="" />
-          <div>
-            <small>
-              {a.img < 5 ? "Training" : "Features"} · 12 Apr 2026 · 4 min read
-            </small>
-            <h2>{a.title}</h2>
-            <div className="passage" aria-live="polite">
-              <h3>{s.name}</h3>
-              <p>
-                {s.text
-                  .split(
-                    /(running coach|hill repeats|training program\b|GPS|running watch|pace\b|heart rate|running shoes|footwear|hydration|electrolyte drinks|flights|hotels?|laptops?|attack|headphones|smartphone)/gi,
-                  )
-                  .map((t, j) =>
-                    j % 2 && hybrid.local ? <mark key={j}>{t}</mark> : t,
-                  )}
-              </p>
-            </div>
-          </div>
-        </div>
+        <img src={"/" + a.img + ".jpg"} alt="" />
       </div>
       {page.page?.technique && (
         <div className="note">
@@ -478,10 +575,51 @@ export default function Simulator() {
           )}
         </div>
       )}
-      <div className={tour === 3 ? "duo touring" : "duo"}>
-        <Result d={page} fit={left} preview={A} />
-        <Result d={hybrid} fit={right} preview={A} />
+
+      <div className="spread">
+        <div className="columnNames">
+          <h3 className="row">
+            <FileText />
+            Page-level targeting
+          </h3>
+          <h3 className="row">
+            <Layers />
+            Hybrid targeting
+          </h3>
+          <h3 className="row">
+            <Activity />
+            Why these ads?
+          </h3>
+        </div>
+        {pairs.map((pair, i) => (
+          <article
+            key={pair.page.section.key}
+            className={
+              tour === 3 && i === 1 ? "placement tourPair" : "placement"
+            }
+            data-index={i}
+            aria-label={pair.page.section.name}
+          >
+            <Passage d={pair.page} preview={A} />
+            <Passage d={pair.hybrid} preview={A} />
+            <Explanation
+              pair={pair}
+              inspect={() => {
+                set({ slot: i });
+                inspect(i);
+              }}
+            />
+          </article>
+        ))}
       </div>
+      {detail !== null && (
+        <Modal
+          title={pairs[detail].page.section.name}
+          close={() => inspect(null)}
+        >
+          <Details pair={pairs[detail]} />
+        </Modal>
+      )}
       <div className="row between flex-wrap summary">
         <b>
           {pairs.filter((p) => p.better).length} of {pairs.length} placements
@@ -495,40 +633,6 @@ export default function Simulator() {
         )}
       </div>
       <div className="card">
-        <Fold title="Campaign relevance comparison">
-          <p>
-            Targeting scores use the information available to each approach.
-            Section fit above compares both winners on the same text. Neither
-            score predicts observed performance.
-          </p>
-          {page.list.map((c) => (
-            <div className="note" key={c.id}>
-              <b>
-                {c.brand} · {c.product}
-              </b>
-              {[page, hybrid].map((d) => {
-                const candidate = d.list.find((v) => v.id === c.id)!;
-                return (
-                  <div
-                    key={d.source + String(d.hybrid)}
-                    className={"score " + (d.hybrid ? "win" : "")}
-                  >
-                    <div className="row between">
-                      <span style={{ color: "inherit" }}>
-                        {d.hybrid ? "Hybrid" : "Page-level"} ·{" "}
-                        {candidate.reason}
-                      </span>
-                      <b>{candidate.score}/100</b>
-                    </div>
-                    <div>
-                      <div style={{ width: candidate.score + "%" }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </Fold>
         <Fold title="Shared cache inspector">
           <Cache shared />
         </Fold>
@@ -564,7 +668,13 @@ function Tour({ step }: { step: number }) {
   useLayoutEffect(() => {
     const update = () => {
       const el = document.querySelector(
-        [".story", ".baseline", ".passage", ".duo", ".choices"][step],
+        [
+          ".journal",
+          ".placement[data-index='1'] .baseline",
+          ".placement[data-index='1'] .enhanced .paragraph",
+          ".placement[data-index='1']",
+          ".choices",
+        ][step],
       )!;
       const rect = el.getBoundingClientRect(),
         height = Math.min(
