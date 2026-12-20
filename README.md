@@ -8,7 +8,7 @@ Independent APM case study for IIM Bangalore. The baseline is illustrative. No a
 
 Use Node.js 22.14+ or 24 and npm. Run `npm ci`, then `npm run dev`. Open http://localhost:3000. No API keys, accounts, environment files, remote database or exchange are needed. The app uses a local dictionary, memory cache and simulated auctions. Reloading clears the session.
 
-The six-feature tour opens once per visitor, on the simulator only. Links to Integration or Performance open on that page. Use **Take a tour** or /?tour=1 to replay it. Use Back and Next or the arrow keys. Skip and Escape restore the previous view and edits. Finish opens Performance.
+The six-feature tour opens on every load of the simulator, and only there. Moving between pages does not reopen it. Links to Integration or Performance open on that page. Use **Take a tour** or /?tour=1 to replay it. Use Back and Next or the arrow keys. Skip and Escape restore the previous view and edits. Finish opens Performance.
 
 The tour uses sample content and the current applied bids. Show recovery classifies the edited article and runs a fresh request. The original pair remains visible on step six, even after going back. Live session data returns on exit. Reset demo clears all simulated events and edits.
 

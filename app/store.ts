@@ -102,17 +102,14 @@ export function reset() {
   previous = edited = recovered = undefined;
   set({ ...initial(), revision: useStore.getState().revision + 1 });
 }
-const seen = "context-iq-tour";
-// Offered once per visitor. Storage can be unavailable, so fail quietly.
+// Opens on every load of the simulator. It stays closed when a visitor moves
+// between pages, because this value lasts until the page is reloaded.
+let offered = false;
 export function autoTour(force = false) {
-  let shown = false;
-  try {
-    shown = localStorage.getItem(seen) === "1";
-    localStorage.setItem(seen, "1");
-  } catch {}
-  if (force || !shown) startTour();
+  if (force || !offered) startTour();
 }
 export function startTour() {
+  offered = true;
   if (useStore.getState().tour >= 0) return;
   edited = recovered = undefined;
   previous = useStore.getState();

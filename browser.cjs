@@ -51,6 +51,12 @@ const { chromium } = require("playwright"),
       assert.equal(await p.locator(".guide,.invitation").count(), 0);
     };
     await p.reload();
+    await first();
+    await click("Skip");
+    await click("Performance");
+    await p.getByText("What the test costs").waitFor({ timeout: 30000 });
+    await click("Simulator");
+    await p.locator(".placement").first().waitFor({ timeout: 30000 });
     await noTour();
     assert.deepEqual(
       await p
@@ -374,7 +380,8 @@ const { chromium } = require("playwright"),
     );
     await p.goto(url + "/methodology/");
     await p.waitForURL(url + "/");
-    await noTour();
+    await first();
+    await click("Skip");
     const tourWalk = async (width, height) => {
       await p.setViewportSize({ width, height });
       await p.goto(url + "/?tour=1");
@@ -454,7 +461,8 @@ const { chromium } = require("playwright"),
     await tourWalk(390, 844);
 
     await p.reload();
-    await noTour();
+    await first();
+    await click("Skip");
     await p.goto(url + "/performance/");
     await noTour();
     await p.locator(".outcome").waitFor();
@@ -470,7 +478,8 @@ const { chromium } = require("playwright"),
     await p.goBack();
     await noTour();
     await p.goto(url + "/simulator/");
-    await noTour();
+    await first();
+    await click("Skip");
     await p.setViewportSize({ width: 1440, height: 900 });
     await p.mouse.move(0, 0);
     await p.evaluate(() => {
