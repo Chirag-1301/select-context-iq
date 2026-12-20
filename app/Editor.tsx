@@ -1,67 +1,24 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { articles, reviseGuide } from "../data";
-import { classify, decide } from "../engine";
+import { examples, findLabel } from "../labels";
+import { classify, cutoff, decide, profile } from "../engine";
 import { buyerPreview } from "../buyer";
 import { useStore, set, choose } from "./store";
 import { Modal } from "./controls";
-const examples = [
-  [
-    "Paraphrase",
-    "Training on the move",
-    "A wrist sensor records splits and monitors your pulse on each lap.",
-  ],
-  [
-    "Unrelated",
-    "Weekend workshop",
-    "Shape clay in a pottery studio and fire the glaze in a kiln.",
-  ],
-  [
-    "Safety exclusion",
-    "Race day safety",
-    "A GPS watch recorded the route during an accident that left several runners injured.",
-  ],
-];
-function LocalComparison({ text }: { text: string }) {
-  const [answer, show] = useState("Loading local model…");
-  useEffect(() => {
-    show("Loading local model…");
-    const fail = () => show("Model unavailable · Rule-based demo only");
-    try {
-      const worker = new Worker("/compare.js");
-      worker.onmessage = (e) => show(e.data);
-      worker.onerror = fail;
-      const timeout = setTimeout(() => worker.postMessage(text), 180);
-      return () => {
-        clearTimeout(timeout);
-        worker.terminate();
-      };
-    } catch {
-      fail();
-    }
-  }, [text]);
-  return (
-    <div className="note">
-      <b aria-live="polite">{answer}</b>
-      <p>
-        Local LSA · Tiny English model (CC0). Compares footwear, wearables and
-        hydration descriptions. Abstains below 0.55 cosine, with a margin under
-        0.12 or fewer than two known words. Diagnostic only. Safety and auction
-        decisions stay rule-based.
-      </p>
-    </div>
-  );
-}
 function Form({ close }: { close: () => void }) {
-  const { a, bids, dealPrice } = useStore();
+  const { a, bids, market } = useStore();
   const [title, T] = useState(a.title),
     [heading, H] = useState(a.sections[1].name),
-    [text, X] = useState(a.sections[1].text),
-    [embed, E] = useState(false);
+    [text, X] = useState(a.sections[1].text);
   const article = reviseGuide(a, title, heading, text);
   const cache = new Map([[article.url, classify(article)]]);
-  const page = decide(article, 1, false, cache, 0, bids),
-    local = decide(article, 1, true, cache, 0, bids);
-  const buyer = buyerPreview(article, local, page, 1, dealPrice);
+  const run = (hybrid: boolean) =>
+    decide(article, 1, hybrid, cache, 0, bids, false, cutoff, market);
+  const label = findLabel(heading, text);
+  const rules = profile(heading + " " + text);
+  const page = run(false),
+    local = run(true);
+  const buyer = buyerPreview(article, local, market);
   return (
     <form
       onSubmit={(e) => {
@@ -73,21 +30,22 @@ function Form({ close }: { close: () => void }) {
       }}
     >
       <p>
-        Replace the middle section. Rule-based demo · English matching can miss
-        paraphrases and safety risks. Your text stays on this device.
+        Replace the middle section. The four examples have stored LLM labels.
+        Anything you type uses English keyword rules, which can miss paraphrases
+        and safety risks. Your text stays on this device.
       </p>
       <div className="row flex-wrap my-3">
-        {examples.map(([label, h, t]) => (
+        {examples.map(([name, h, t]) => (
           <button
             className="pill"
-            key={label}
+            key={name}
             type="button"
             onClick={() => {
               H(h);
               X(t);
             }}
           >
-            {label}
+            {name}
           </button>
         ))}
         <button
@@ -132,7 +90,8 @@ function Form({ close }: { close: () => void }) {
       </label>
       <div className="note previewResult" aria-live="polite">
         <small>
-          Rule-based demo · v{article.version} · {local.source}
+          {label ? "Stored LLM label" : "Keyword rules"} · v{article.version} ·{" "}
+          {local.source}
         </small>
         <h3>
           {page.winner?.brand ?? "No fill"} → {local.winner?.brand ?? "No fill"}
@@ -142,25 +101,19 @@ function Form({ close }: { close: () => void }) {
           {page.page?.safety.join(", ") || "None detected"}
         </p>
         <p>
-          Section ·{" "}
-          {local.local?.topics.length
-            ? local.local.topic
-            : "No distinct product match"}{" "}
-          · {local.reason}
+          Section · {local.local?.topic ?? "No distinct product match"} ·{" "}
+          {local.reason}
         </p>
+        {label && (
+          <p>
+            LLM label · {label.why} Keyword rules alone ·{" "}
+            {rules.topics.length ? rules.topic : "No product match"}
+          </p>
+        )}
         <p>
-          SELECT deal preview · {buyer.reason} · {buyer.result}
+          Deal · {buyer.reason} · {buyer.result}
         </p>
       </div>
-      <label className="row">
-        <input
-          type="checkbox"
-          checked={embed}
-          onChange={(e) => E(e.target.checked)}
-        />
-        Compare local embeddings
-      </label>
-      {embed && <LocalComparison text={heading + " " + text} />}
       <button
         className="pink mt-3"
         disabled={![title, heading, text].every((x) => x.trim())}

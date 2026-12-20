@@ -12,7 +12,7 @@ import {
   useDecision,
   useStore,
 } from "./store";
-import { faults, payloads, type Decision } from "../engine";
+import { breakEvenUplift, faults, payloads, type Decision } from "../engine";
 export function Modal({
   title,
   close,
@@ -78,6 +78,34 @@ export function Fold({
     </details>
   );
 }
+export function Uplift() {
+  const { market, get, slot } = useDecision();
+  // Use this slot's deal, or the watch slot when the current one has none.
+  const d = [slot, 1].map((i) => get(i, true)).find((x) => x.offer);
+  const needed =
+    d?.offer && d.open ? breakEvenUplift(d.open.expected, d.offer.base) : null;
+  return (
+    <label className="uplift">
+      Assumed extra conversions beside matching content · {market.uplift}%
+      <input
+        type="range"
+        min="0"
+        max="40"
+        step="1"
+        value={market.uplift}
+        onChange={(e) =>
+          set({ market: { ...market, uplift: +e.target.value } })
+        }
+      />
+      {needed !== null && d?.offer && (
+        <span className="meta">
+          {d.offer.brand} needs more than {needed.toFixed(2)}% to beat{" "}
+          {d.open!.brand}’s open bid.
+        </span>
+      )}
+    </label>
+  );
+}
 export function Tabs({
   names,
   index,
@@ -136,7 +164,7 @@ export const stages = [
   "Content discovery",
   "Content extraction",
   "Section mapping",
-  "Rule-based demo",
+  "Section labels",
   "Brand safety",
   "Hybrid cache",
 ];
@@ -323,10 +351,18 @@ export function Auction({ decision }: { decision?: Decision }) {
       <p>
         Page safety → product evidence and a minimum auction score of{" "}
         {d.minScore}/100 → expected CPM. Product, topic, intent and page context
-        carry up to 40, 30, 20 and 10 points. Rule-based demo · Scores never
-        change CTR. Illustrative bid comparison uses CPC × fixed assumed CTR ×
-        1,000 or the supplied CPM. External buyers control their own bids.
+        carry up to 40, 30, 20 and 10 points. Scores never change CTR. Expected
+        CPM = CPC × fixed assumed CTR × 1,000, or the supplied CPM. External
+        buyers control their own bids.
       </p>
+      {d.local && (
+        <div className="note">
+          <b>
+            {d.viaDeal ? "Deal wins" : d.open ? "Open bid wins" : "No fill"}
+          </b>
+          <p>{d.reason}</p>
+        </div>
+      )}
       {d.list.map((c) => (
         <div key={c.id} className="note">
           <b>
@@ -338,7 +374,8 @@ export function Auction({ decision }: { decision?: Decision }) {
           </p>
           {c.reason !== "Eligible" ? (
             <p>
-              Excluded from ranking · ₹{c.bid} {c.kind} bid
+              {d.local ? "No deal for this slot" : "Excluded from ranking"} · ₹
+              {c.bid} {c.kind} open bid
             </p>
           ) : (
             <>

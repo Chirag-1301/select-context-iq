@@ -25,11 +25,13 @@ export default function App({ route }: { route: string }) {
       return;
     }
     const url = new URL(location.href);
+    const asked = url.searchParams.has("tour");
     if (url.searchParams.has("tour")) {
       url.searchParams.delete("tour");
       history.replaceState(null, "", url);
     }
-    autoTour(document);
+    // Links to Integration or Performance open on that page, not on the tour.
+    if (asked || route === "simulator") autoTour(asked);
   }, [route, router]);
   const view =
     tour >= 6
@@ -109,14 +111,16 @@ export default function App({ route }: { route: string }) {
         <details>
           <summary>Model assumptions and credits</summary>
           <p>
-            Rule-based demo · English dictionary matches may miss paraphrases
-            and safety risks or flag benign text. Page exclusions override
-            section matches. Unverified safety withholds campaigns requiring
-            checks. Section profiles are stored above 0.35 product-vector cosine
-            distance. Profiles expire after one hour. No live ad requests or
-            user profiling. Independent IIM Bangalore APM case study by Chirag
-            Khandelwal. Photography from Unsplash, fonts via Fontsource. See
-            repository for asset credits.
+            Sample sections use labels written offline by a large language model
+            (Claude) and stored with the article. They have not been checked by
+            human reviewers. Typed text uses English keyword rules, which can
+            miss paraphrases and safety risks or flag benign text. Page
+            exclusions override section matches. Page-level demand always stays
+            in the auction. Conversion uplift, bids, costs and Media.net’s rate
+            are assumptions. Profiles expire after one hour. No live ad requests
+            or user profiling. Independent IIM Bangalore APM case study by
+            Chirag Khandelwal. Photography from Unsplash, fonts via Fontsource.
+            See repository for asset credits.
           </p>
         </details>
       </main>

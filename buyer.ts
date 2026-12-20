@@ -1,12 +1,5 @@
-import { payloads, type Decision } from "./engine";
+import { deals, payloads, type Decision, type Market } from "./engine";
 import type { Article } from "./data";
-export const dealId = "GPS-DEMO-01";
-export const buyerModes = [
-  "Open exchange",
-  "SELECT deal",
-  "Incompatible buyer",
-  "Deal no-bid",
-];
 export type BuyerEvent = {
   id: string;
   reachable: boolean;
@@ -24,47 +17,46 @@ export function measure(events: BuyerEvent[]) {
     wins: distinct.filter((e) => e.win).length,
   };
 }
-// Independent CPM bids, with the open pool still eligible when a deal is offered.
+// Reads the same decision as the simulator, so both views name one winner.
 export function buyerPreview(
   a: Article,
   d: Decision,
-  ordinary: Decision,
-  mode: number,
-  price: number,
+  market: Market,
   id = "preview",
 ) {
   const base = payloads(a, d, false)[2] as {
     imp: { id: string; tagid: string }[];
   };
-  const match =
-    d.section.key === "marathon-1" &&
-    d.source === "Section" &&
-    !!d.local?.terms[1]?.includes("gps") &&
-    d.list.some((c) => c.id === 1 && c.reason === "Eligible");
+  const offer = d.offer;
+  const withheld = d.list.find(
+    (c) =>
+      deals[c.id] && c.reason !== "Eligible" && d.ctx?.topics.includes(c.id),
+  );
   const reason = !d.page
     ? "Unverified safety"
-    : d.page.safety.length
-      ? "Page safety exclusion"
-      : !match
-        ? "No eligible GPS mapping"
-        : mode === 0
+    : !d.local
+      ? "No section profile"
+      : !offer
+        ? withheld
+          ? withheld.reason
+          : "No deal for this section"
+        : market.mode === 1
           ? "Open exchange only"
-          : mode === 2
+          : market.mode === 2
             ? "Incompatible buyer"
             : "Eligible";
-  const reachable = reason === "Eligible";
+  const reachable = reason === "Eligible" && !!offer;
+  const bid = reachable && market.mode === 0;
   const request = {
     ...base,
     id,
     imp: base.imp.map((imp) =>
       reachable
-        ? { ...imp, pmp: { private_auction: 0, deals: [{ id: dealId }] } }
+        ? { ...imp, pmp: { private_auction: 0, deals: [{ id: offer.dealId }] } }
         : imp,
     ),
+    cur: ["INR"],
   };
-  const bid = reachable && mode !== 3 && price > 0;
-  const open = ordinary.winner ? 110 : 0;
-  const win = bid && price > open;
   const response = {
     id,
     seatbid: bid
@@ -72,7 +64,12 @@ export function buyerPreview(
           {
             seat: "sample-dsp",
             bid: [
-              { id: "bid-1", impid: base.imp[0].id, dealid: dealId, price },
+              {
+                id: "bid-1",
+                impid: base.imp[0].id,
+                dealid: offer.dealId,
+                price: +offer.expected.toFixed(2),
+              },
             ],
           },
         ]
@@ -80,11 +77,10 @@ export function buyerPreview(
     cur: "INR",
   };
   return {
-    request: { ...request, cur: ["INR"] },
+    request,
     response,
     reason,
-    open,
-    event: { id, reachable, bid, win },
-    result: win ? "Deal wins" : open ? "Open bid wins" : "No fill",
+    event: { id, reachable, bid, win: d.viaDeal },
+    result: d.viaDeal ? "Deal wins" : d.open ? "Open bid wins" : "No fill",
   };
 }

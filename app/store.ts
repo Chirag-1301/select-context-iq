@@ -1,13 +1,21 @@
 import type { BuyerEvent } from "../buyer";
 import { create } from "zustand";
 import { articles, Article } from "../data";
-import { decide, classify, Bids, scenariosRPM } from "../engine";
+import {
+  decide,
+  classify,
+  cutoff,
+  Bids,
+  scenariosRPM,
+  defaultMarket,
+  pilotCases,
+} from "../engine";
 function initial() {
   return {
     revision: 0,
     configure: false,
-    buyerMode: 0,
-    dealPrice: 105,
+    market: defaultMarket,
+    pilotCase: pilotCases.Base,
     events: [] as BuyerEvent[],
     missFill: 0,
     guide: articles[0],
@@ -73,11 +81,15 @@ export function reset() {
   previous = edited = recovered = undefined;
   set({ ...initial(), revision: useStore.getState().revision + 1 });
 }
-const launched = new WeakSet<Document>();
-export function autoTour(doc: Document) {
-  if (launched.has(doc)) return;
-  launched.add(doc);
-  startTour();
+const seen = "context-iq-tour";
+// Offered once per visitor. Storage can be unavailable, so fail quietly.
+export function autoTour(force = false) {
+  let shown = false;
+  try {
+    shown = localStorage.getItem(seen) === "1";
+    localStorage.setItem(seen, "1");
+  } catch {}
+  if (force || !shown) startTour();
 }
 export function startTour() {
   if (useStore.getState().tour >= 0) return;
@@ -116,7 +128,7 @@ export function simulate(fault: number) {
 export function useDecision() {
   const s = useStore();
   const get = (i: number, h = s.hybrid) =>
-    decide(s.a, i, h, s.cache, s.fault, s.bids, s.approved);
+    decide(s.a, i, h, s.cache, s.fault, s.bids, s.approved, cutoff, s.market);
   return { ...s, get, d: get(s.slot) };
 }
 
@@ -133,6 +145,8 @@ function snapshot(
     s.fault,
     s.bids,
     s.approved,
+    cutoff,
+    s.market,
   );
   const w = d.winner;
   return {
@@ -150,7 +164,7 @@ function snapshot(
     score: w?.score,
     expected: w?.expected,
     ctr: w?.kind === "CPC" ? w.ctr : undefined,
-    bid: w ? "₹" + w.bid + " " + w.kind : "—",
+    bid: w ? "₹" + +w.bid.toFixed(2) + " " + w.kind : "—",
     fallback: d.fallback,
     latency: d.latency,
     delivery: d.delivery,

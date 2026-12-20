@@ -1720,3 +1720,19 @@ form input[type="checkbox"] {
     padding: 12px;
   }
 }
+.uplift {
+  display: block;
+  margin-top: 12px;
+  font-weight: 600;
+}
+.uplift input {
+  width: 100%;
+  display: block;
+  margin: 8px 0 4px;
+}
+.uplift .meta {
+  font-weight: 400;
+}
+.pilotModel h2 {
+  margin: 7px 0;
+}

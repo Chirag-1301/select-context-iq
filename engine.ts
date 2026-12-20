@@ -1,4 +1,5 @@
 import type { Article } from "./data";
+import { findLabel, type Label } from "./labels";
 const categories = [
   "Sports and fitness",
   "Travel",
@@ -20,7 +21,7 @@ const rows = [
   [
     "Garmin",
     "Fitness wearables",
-    "gps|running watch|watches|heart rate|pace|wearables?",
+    "gps|running watch|watches|smartwatch(?:es)?|fitness trackers?|wrist (?:device|sensor|tracker)|satellite tracking|heart rate|pace|wearables?",
     "Know your pace.",
     "Track every run with precision.",
     "Explore watches",
@@ -109,6 +110,22 @@ export const campaigns = rows.map(
     },
   }),
 );
+// Curated deals, keyed by campaign. The conversion inputs reproduce each open
+// CPC bid: target CPA × conversion rate. All values are illustrative.
+export const deals: Record<number, { id: string; cpa: number; cvr: number }> = {
+  1: { id: "GPS-DEMO-01", cpa: 700, cvr: 0.03 },
+  2: { id: "HYD-DEMO-01", cpa: 500, cvr: 0.04 },
+  3: { id: "AIR-DEMO-01", cpa: 1000, cvr: 0.025 },
+};
+export const buyerModes = [
+  "SELECT deal",
+  "Open exchange only",
+  "Incompatible buyer",
+  "Deal no-bid",
+];
+// uplift: assumed extra conversions beside matching content, in percent.
+export type Market = { uplift: number; mode: number };
+export const defaultMarket: Market = { uplift: 20, mode: 0 };
 export function profile(raw: string) {
   const text = raw.toLowerCase();
   const terms = campaigns.map((c) => [
@@ -119,7 +136,7 @@ export function profile(raw: string) {
   const sport = /\b(marathon|running|runners?|uphill|fitness)\b/.test(text);
   if (sport && !cats.includes(0)) cats.push(0);
   const safety = [
-    ...(/\b(casualt(?:y|ies)|grieving (?:families|relatives)|fatalities|deaths?|dead|died)\b/.test(
+    ...(/\b(casualt(?:y|ies)|grieving (?:families|relatives)|fatal(?:ity|ities|ly)?|deaths?|dead|died|dies|los(?:e|t|ing) (?:his|her|their) li(?:fe|ves)|traged(?:y|ies)|tragic|cardiac arrest|runners? collapsed)\b/.test(
       text,
     )
       ? ["Severe coverage"]
@@ -153,6 +170,12 @@ export function profile(raw: string) {
           : topics.map((i) => campaigns[i].product).join(" · ") || "General",
     safety,
     attack,
+    negative:
+      /\b(?:do not|don['’]t|never|avoid|stop) (?:buy|buying|use|using|wear|wearing|bother)|\bno need (?:for|to buy)|\bnot worth|\bwaste of money/.test(
+        text,
+      ),
+    by: "Rules",
+    why: "Matched on keywords.",
     technique: attack && /attack uphill/.test(text) && sport && !safety.length,
     intent:
       /choos|compar|select|buy|pair|research|review|watch|book|consider|try |new |check/.test(
@@ -163,8 +186,25 @@ export function profile(raw: string) {
   };
 }
 export type Profile = ReturnType<typeof profile>;
+function applyLabel(p: Profile, label?: Label): Profile {
+  if (!label) return p;
+  const c = label.product === null ? undefined : campaigns[label.product];
+  return {
+    ...p,
+    topics: c ? [c.id] : [],
+    cats: c ? [...new Set([c.cat, ...p.cats])] : p.cats,
+    topic: c ? c.product : "No product topic",
+    safety: [...new Set([...p.safety, ...(label.safety ?? [])])],
+    negative: p.negative || !!label.negative,
+    intent: label.intent,
+    by: "LLM label",
+    why: label.why,
+  };
+}
 export function classify(a: Article, threshold = 0.35, now = Date.now()) {
-  const parts = a.sections.map((s) => profile(s.name + " " + s.text));
+  const parts = a.sections.map((s) =>
+    applyLabel(profile(s.name + " " + s.text), findLabel(s.name, s.text)),
+  );
   const vectors = parts.map((p) => (p.topics.length ? p.topics : [-1]));
   const variation = Math.max(
     ...vectors.flatMap((x) =>
@@ -176,17 +216,27 @@ export function classify(a: Article, threshold = 0.35, now = Date.now()) {
       ),
     ),
   );
+  const whole = profile(
+    a.title +
+      " " +
+      a.sub +
+      " " +
+      a.sections.map((s) => s.name + " " + s.text).join(" "),
+  );
   return {
     key: a.url,
     publisher: a.publisher,
     version: a.version,
-    page: profile(
-      a.title +
-        " " +
-        a.sub +
-        " " +
-        a.sections.map((s) => s.name + " " + s.text).join(" "),
-    ),
+    // A risk found in any section restricts the whole page.
+    page: {
+      ...whole,
+      topics: [
+        ...new Set([...whole.topics, ...parts.flatMap((p) => p.topics)]),
+      ],
+      safety: [
+        ...new Set([...whole.safety, ...parts.flatMap((p) => p.safety)]),
+      ],
+    },
     variation,
     threshold,
     sections:
@@ -198,7 +248,7 @@ export function classify(a: Article, threshold = 0.35, now = Date.now()) {
     hash: a.hash,
     created: now,
     expires: now + 3600000,
-    model: "rules-1",
+    model: "labels-2",
   };
 }
 export type Entry = ReturnType<typeof classify>;
@@ -223,6 +273,7 @@ export function decide(
   bids: Bids = {},
   approved = false,
   minScore = cutoff,
+  market: Market = defaultMarket,
 ) {
   const entry = cache.get(a.url);
   const status =
@@ -233,7 +284,7 @@ export function decide(
           entry.key !== a.url ||
           entry.version !== a.version ||
           !Array.isArray(entry.page?.safety) ||
-          entry.model !== "rules-1" ||
+          entry.model !== "labels-2" ||
           entry.hash !== a.hash ||
           !(entry.expires > Date.now())
         ? "Stale"
@@ -254,7 +305,7 @@ export function decide(
       : null;
   const source = local ? "Section" : page ? "Page" : "Baseline";
   const ctx = local || page;
-  const list =
+  const rank = (ctx?: Profile) =>
     page && ctx
       ? campaigns
           .filter(
@@ -287,12 +338,14 @@ export function decide(
                 ? "Restricted · attack"
                 : !c.active
                   ? "Unavailable"
-                  : !matched
-                    ? "Missing product match" +
-                      (score < minScore ? " · below " + minScore : "")
-                    : score < minScore
-                      ? "Below minimum score of " + minScore
-                      : "Eligible";
+                  : local && ctx === local && matched && ctx.negative
+                    ? "Negative coverage"
+                    : !matched
+                      ? "Missing product match" +
+                        (score < minScore ? " · below " + minScore : "")
+                      : score < minScore
+                        ? "Below minimum score of " + minScore
+                        : "Eligible";
             const bid = bids[c.id] ?? c.bid;
             return {
               ...c,
@@ -305,49 +358,86 @@ export function decide(
           })
           .sort((x, y) => y.expected - x.expected)
       : [];
-  const eligible = list.filter((c) => c.reason === "Eligible");
-  const winner = eligible[0] as (typeof list)[number] | undefined;
+  // Page-level demand always competes. A section match can only add a deal.
+  const openList = rank(page);
+  const eligible = openList.filter((c) => c.reason === "Eligible");
+  const open = eligible[0] as (typeof openList)[number] | undefined;
+  const list = local ? rank(local) : openList;
+  const offers = local
+    ? list
+        .filter((c) => deals[c.id] && c.reason === "Eligible")
+        .map((c) => {
+          const bid = c.bid * (1 + market.uplift / 100);
+          return {
+            ...c,
+            dealId: deals[c.id].id,
+            base: c.expected,
+            bid,
+            expected: value(c.kind, bid, c.ctr),
+          };
+        })
+        .sort((x, y) => y.expected - x.expected)
+    : [];
+  const offer = offers[0] as (typeof offers)[number] | undefined;
+  const bidding = market.mode === 0 ? offer : undefined;
+  const viaDeal = !!bidding && bidding.expected > (open?.expected ?? 0);
+  const winner: (typeof openList)[number] | undefined = viaDeal
+    ? bidding
+    : open;
   const latency =
     mappingFailure === "Section timeout" ? 9 : page ? (local ? 6 : 4) : 2;
-  const equal =
-    winner && eligible.every((c) => c.kind === "CPC" && c.ctr === winner.ctr);
-  const tied = winner && eligible.every((c) => c.score === winner.score);
-  const reason = !page
+  const cpm = (n: number) => "₹" + +n.toFixed(2);
+  const pageReason = !page
     ? "Page safety unverified. Withhold bids requiring verification. Refresh queued."
-    : !winner
-      ? page.safety.length
-        ? "No eligible bid after page safety and product checks."
-        : "No strong contextual match. No eligible bid."
+    : !open
+      ? "No eligible bid after page safety and product checks."
       : eligible.length === 1
-        ? winner.brand +
-          " is the only eligible campaign in this " +
-          (local ? "section" : "page") +
-          " pool."
-        : equal
-          ? (tied
-              ? "All " +
-                eligible.length +
-                " eligible campaigns score " +
-                winner.score +
-                ". "
-              : "") +
-            winner.brand +
-            (eligible[1].bid === winner.bid
-              ? " wins the bid tie by campaign order."
-              : " wins with the highest bid at equal CTR.")
-          : winner.brand + " leads on expected CPM.";
-  // A publisher-approved reading reminder is never a paid impression.
-  const house =
-    !winner &&
-    a.publisher === "The Endurance Journal" &&
-    !!page &&
-    !page.attack &&
-    page.safety.length === 0 &&
-    !!local &&
-    !local.safety.length &&
-    !local.topics.length;
+        ? open.brand + " is the only eligible open bidder."
+        : open.brand +
+          " wins the page-level auction with the highest open bid, " +
+          cpm(open.expected) +
+          " CPM.";
+  const fallbackText = open
+    ? " " + open.brand + "’s open bid still serves."
+    : " No bid passes the page safety and product checks.";
+  const blocked = list.find(
+    (c) => deals[c.id] && c.reason !== "Eligible" && ctx?.topics.includes(c.id),
+  );
+  const reason =
+    !page || !local
+      ? pageReason
+      : viaDeal && bidding
+        ? bidding.brand +
+          "’s deal bids " +
+          cpm(bidding.expected) +
+          (open
+            ? " and beats " +
+              open.brand +
+              "’s " +
+              cpm(open.expected) +
+              " open bid."
+            : ".")
+        : bidding
+          ? bidding.brand +
+            "’s deal bids " +
+            cpm(bidding.expected) +
+            ", which does not beat the open bid." +
+            fallbackText
+          : offer
+            ? buyerModes[market.mode] + ". No deal bid." + fallbackText
+            : blocked
+              ? blocked.brand +
+                "’s deal is withheld. " +
+                blocked.reason +
+                "." +
+                fallbackText
+              : (local.topics.length
+                  ? "No deal is configured for this topic."
+                  : "No product match in this section.") + fallbackText;
   return {
-    house,
+    open,
+    offer,
+    viaDeal,
     data,
     slot,
     section,
@@ -362,17 +452,13 @@ export function decide(
     minScore,
     hybrid,
     mappingFailure,
-    delivery: winner
-      ? "Simulated delivery"
-      : house
-        ? "House message · no paid fill · ₹0"
-        : "No fill",
+    delivery: winner ? "Simulated delivery" : "No fill",
     fallback: !page
       ? status + " · unverified page safety"
       : (mappingFailure ?? (!winner ? "No eligible bid" : null)),
     reason:
       (mappingFailure
-        ? mappingFailure + ". Using verified page context. Refresh queued. "
+        ? mappingFailure + ". Page-level demand continues. Refresh queued. "
         : "") + reason,
   };
 }
@@ -381,7 +467,7 @@ export function payloads(a: Article, d: Decision, partner: boolean) {
   const imp = {
     id: "imp-" + d.slot,
     tagid: d.section.key,
-    banner: { w: 728, h: 160 },
+    banner: { w: 728, h: 90 },
   };
   const base = {
     id: "demo-" + a.id + "-" + d.slot,
@@ -435,11 +521,65 @@ export function metrics(n: number, fill: number, ctr: number, ecpm: number) {
   };
 }
 
+// Pilot model for one deal on running guides. Every input is an assumption
+// except the matched share, which follows the guide audit in audit.ts.
+export type Pilot = {
+  matched: number;
+  bids: number;
+  uplift: number;
+  rate: number;
+};
+export const pilotCases: Record<string, Pilot> = {
+  Low: { matched: 4, bids: 30, uplift: 10, rate: 15 },
+  Base: { matched: 15, bids: 60, uplift: 20, rate: 15 },
+  High: { matched: 25, bids: 80, uplift: 30, rate: 15 },
+};
+const openCPM = 110,
+  garminCPM = 105;
+export const extraCost = 0.16;
+export function pilot(c: Pilot, n = 1e6, fill = 90) {
+  const deal = garminCPM * (1 + c.uplift / 100);
+  const premium = Math.max(0, deal - openCPM);
+  const impressions = (n * fill) / 100;
+  const won = premium ? (((impressions * c.matched) / 100) * c.bids) / 100 : 0;
+  const before = (impressions * openCPM) / 1000,
+    gain = (won * premium) / 1000,
+    income = (gain * c.rate) / 100,
+    cost = (n * extraCost) / 1000;
+  const perShare = (impressions * c.bids * premium * c.rate) / 1e7;
+  return {
+    deal,
+    premium,
+    won,
+    before,
+    gain,
+    lift: before ? (gain / before) * 100 : 0,
+    income,
+    cost,
+    net: income - cost,
+    average: impressions ? ((before + gain) / impressions) * 1000 : 0,
+    // Share of slots a deal must match before Media.net covers its costs.
+    breakEvenMatched: perShare > 0 ? (cost / perShare) * 100 : null,
+  };
+}
+// Uplift at which a deal equals the open bid.
+export const breakEvenUplift = (open: number, base: number) =>
+  base > 0 ? (open / base - 1) * 100 : null;
+const z2 = (1.959964 + 0.841621) ** 2; // 5% two-sided significance, 80% power
+export function sampleRPM(lift: number, fill = 0.9, cv = 2, design = 1.5) {
+  const spread = (fill * (1 + cv * cv) - fill * fill) / (fill * fill);
+  return ((2 * z2 * spread) / lift ** 2) * design;
+}
+export function sampleRate(from: number, to: number) {
+  return (z2 * (from * (1 - from) + to * (1 - to))) / (to - from) ** 2;
+}
+const base = pilot(pilotCases.Base).average;
 export const scenariosRPM = [
-  [90, 0.5, 100, 0, 3, 97, 0.3],
-  [90, 0.6, 110, 0, 6, 95, 0.46],
-  [78, 0.65, 110, 0, 7, 92, 0.46],
-  [90, 0.6, 110, 3, 14, 82, 0.65],
+  [90, 0.5, openCPM, 0, 3, 97, 0.3],
+  [90, 0.5, base, 0, 6, 95, 0.46],
+  [90, 0.5, openCPM, 0, 6, 95, 0.46],
+  [87, 0.5, base, 0, 9, 92, 0.46],
+  [90, 0.5, base, 3, 14, 82, 0.65],
 ];
 
 type Evidence = {
@@ -561,11 +701,13 @@ export function economics(pairs: { page: Decision; hybrid: Decision }[]) {
   const switches = summarize(pairs).switches;
   const price = (n: number) => "₹" + +n.toFixed(2);
   const subject =
-    switches === 2
-      ? "Two placements change. "
-      : switches === 1
-        ? "One placement changes. "
-        : switches + " placements change. ";
+    switches === 0
+      ? "No placement changes. "
+      : switches === 2
+        ? "Two placements change. "
+        : switches === 1
+          ? "One placement changes. "
+          : switches + " placements change. ";
   const movement =
     from === to
       ? "stays at " + price(from)
@@ -575,15 +717,7 @@ export function economics(pairs: { page: Decision; hybrid: Decision }[]) {
         " to " +
         price(to);
   const headline = both
-    ? subject +
-      (pairs.every(
-        (p) => p.page.winner?.kind === "CPC" && p.hybrid.winner?.kind === "CPC",
-      )
-        ? "At equal CTR, average"
-        : "Average") +
-      " expected CPM " +
-      movement +
-      "."
+    ? subject + "Average" + " expected CPM " + movement + "."
     : "Average unavailable while placements are unfilled.";
   return {
     from: both ? from : null,
@@ -592,13 +726,6 @@ export function economics(pairs: { page: Decision; hybrid: Decision }[]) {
     headline,
   };
 }
-export function matchCTR(page: Decision, hybrid: Decision) {
-  const h = hybrid.winner;
-  return page.winner && h?.kind === "CPC" && h.bid > 0
-    ? page.winner.expected / (10 * h.bid)
-    : null;
-}
-
 export function stressFill(
   control: number[],
   treatment: number[],

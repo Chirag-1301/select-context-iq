@@ -20,10 +20,19 @@ import {
   delta,
   percent,
   economics,
-  matchCTR,
+  breakEvenUplift,
+  deals,
 } from "../engine";
 import { set, useDecision, choose } from "./store";
-import { AuctionLog, Auction, Cache, Fold, Modal, Request } from "./controls";
+import {
+  AuctionLog,
+  Auction,
+  Cache,
+  Fold,
+  Modal,
+  Request,
+  Uplift,
+} from "./controls";
 import { Hero } from "./App";
 type Winner = Decision["winner"];
 const icons = [Footprints, FileText, ShieldCheck];
@@ -198,8 +207,8 @@ function Metrics({ pair }: { pair: Pair }) {
             </tbody>
           </table>
           <p>
-            Rule-based demo · Simulated values. Section fit scores both ads
-            against the same paragraph after the auction.
+            Simulated values. Section fit scores both ads against the same
+            paragraph after the auction.
           </p>
         </div>
       )}
@@ -211,8 +220,7 @@ function Explanation({ pair, inspect }: { pair: Pair; inspect: () => void }) {
   const a = page.winner,
     b = hybrid.winner;
   const same = a?.id === b?.id;
-  const why =
-    hybrid.local && a ? page.reason + " " + hybrid.reason : hybrid.reason;
+  const why = hybrid.reason;
   const scored = hybrid.local && !!(a || b);
   return (
     <div className="why">
@@ -296,52 +304,45 @@ function Passage({
         </div>
       </div>
       <div className="banner">
-        {d.house ? (
-          <>
-            <div className="adlabel">
-              APPROVED HOUSE MESSAGE · NO PAID FILL · ₹0
-            </div>
-            <div className="ad fallback">
-              Reading tip · Bookmark this guide for later.
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="adlabel">ADVERTISEMENT · SIMULATED</div>
-            <Creative c={d.winner} preview={preview} />
-          </>
-        )}
+        <div className="adlabel">
+          ADVERTISEMENT · SIMULATED{d.viaDeal ? " · DEAL" : ""}
+        </div>
+        <Creative c={d.winner} preview={preview} />
       </div>
     </div>
   );
 }
 function Details({ pair }: { pair: Pair }) {
   const { page, hybrid } = pair;
-  const threshold = matchCTR(page, hybrid);
   return (
     <>
       <div className="scoring">
         <small>
-          Decision details · Rule-based demo · {hybrid.section.name}
+          Decision details · {hybrid.section.name} ·{" "}
+          {hybrid.local?.by ?? "Page context"}
         </small>
         <h3>Product 40 · Topic 30 · Intent 20 · Page 10</h3>
         <p>
           Enforce page safety first. Product match required · Minimum score{" "}
-          {page.minScore}/100. Rank eligible bids by expected CPM.
+          {page.minScore}/100. Rank eligible bids by expected CPM. Page-level
+          demand always competes. A section match can only add a deal bid.
         </p>
         <div className="candidates">
           {hybrid.list.map((c) => (
             <div key={c.id} className="note">
               <b>
-                {c.brand} · ₹{c.bid} {c.kind} · {c.score}/100
+                {c.brand} · Section score {c.score}/100
               </b>
-              <p>{c.reason}</p>
+              <p>
+                {c.reason} · Open bid ₹{c.bid} {c.kind}
+                {deals[c.id] ? " · Has a deal" : " · No deal"}
+              </p>
             </div>
           ))}
         </div>
         <p>
-          Illustrative bid comparison · Fixed CTR for each CPC bid across both
-          strategies. Scores govern eligibility only.
+          CTR is fixed for both strategies. Scores decide whether a deal may be
+          offered. They never change a bid.
         </p>
       </div>
       {page.winner && hybrid.winner && (
@@ -351,35 +352,21 @@ function Details({ pair }: { pair: Pair }) {
             {hybrid.winner.expected.toFixed(2)} (
             {percent(delta(page.winner.expected, hybrid.winner.expected))})
           </b>
-          <p>
-            {page.reason} {hybrid.reason}
-          </p>
-          {hybrid.section.key === "marathon-1" &&
-            hybrid.local &&
-            hybrid.winner.id === 1 && (
-              <>
-                <p>
-                  {threshold === null
-                    ? "A zero CPC has no finite positive break-even CTR."
-                    : "At ₹" +
-                      hybrid.winner.bid +
-                      " CPC, Garmin needs " +
-                      threshold.toFixed(3) +
-                      "% CTR to match " +
-                      page.winner.brand +
-                      " at ₹" +
-                      page.winner.bid +
-                      " and " +
-                      (page.winner.ctr * 100).toFixed(2) +
-                      "% CTR."}
-                </p>
-                <p>
-                  A closer match can earn less at equal CTR. In Buyer view, a
-                  GPS deal limits access to the curated opportunity. Ordinary
-                  bids can still compete separately.
-                </p>
-              </>
-            )}
+          <p>{hybrid.reason}</p>
+          {hybrid.offer && page.winner && (
+            <p>
+              {hybrid.offer.brand} · ₹{deals[hybrid.offer.id].cpa} target cost
+              per sale × {(deals[hybrid.offer.id].cvr * 100).toFixed(1)}%
+              conversion = ₹{(hybrid.offer.base / 5).toFixed(2)} per click. It
+              needs{" "}
+              {breakEvenUplift(
+                page.winner.expected,
+                hybrid.offer.base,
+              )?.toFixed(2)}
+              % more conversions to match {page.winner.brand}’s open bid at the
+              same cost per sale.
+            </p>
+          )}
         </div>
       )}
       <div className="duo">
@@ -390,9 +377,14 @@ function Details({ pair }: { pair: Pair }) {
               {d.winner?.brand || "No fill"}
             </h3>
             <p>{d.reason}</p>
+            {d.local && (
+              <p>
+                {d.local.by} · {d.local.topic} · {d.local.why}
+              </p>
+            )}
             {d.winner && (
               <p>
-                Auction score {d.winner.score}/100 · ₹{d.winner.bid}{" "}
+                Auction score {d.winner.score}/100 · ₹{+d.winner.bid.toFixed(2)}{" "}
                 {d.winner.kind}{" "}
                 {d.winner.kind === "CPC" && (
                   <>· {(d.winner.ctr * 100).toFixed(2)}% assumed CTR</>
@@ -480,7 +472,7 @@ export default function Simulator() {
       <Hero
         title="One page."
         accent="Multiple contexts."
-        desc="Rule-based demo · Compare nearby context with page-level targeting at fixed CTR."
+        desc="Add a deal where the section matches. Keep page-level demand everywhere else."
       ></Hero>
       <div className="choices row">
         {scenarios.slice(0, 3).map((n, i) => {
@@ -522,8 +514,8 @@ export default function Simulator() {
           </p>
         </div>
         <span className="meta">
-          Rule-based demo · Publisher revenue depends on fill and publisher
-          eCPM.
+          A section match can only add a bid. It never removes page-level
+          demand.
         </span>
       </div>
       {ready && (
@@ -534,17 +526,16 @@ export default function Simulator() {
       )}
       {a.id === "marathon" && (
         <div className="note average">
-          <small>
-            Synthetic · Illustrative bid comparison · Three equally weighted
-            slots
-          </small>
+          <small>Simulated · Three equally weighted slots</small>
           <h3>
             {stats.headline} {stats.change !== null && percent(stats.change)}
           </h3>
           <p>
-            Assumed CTR 0.50% · Expected CPM = CPC × CTR × 1,000. Each slot has
-            its own baseline. Publisher outcomes are modelled separately.
+            A buyer can pay more per click when more clicks convert. Set the
+            uplift to 0% and the open bids win every slot, so the publisher
+            earns the same ₹110. Assumed CTR 0.50%.
           </p>
+          <Uplift />
         </div>
       )}
       <div className="journal">
@@ -566,9 +557,9 @@ export default function Simulator() {
           <b>{a.title}</b>
           <br />
           {page.page?.safety.includes("Flight disruption")
-            ? "Aero North excludes flight disruptions across the page, even beside “" +
+            ? "Aero North excludes flight disruptions across the page. Its deal is withheld even beside “" +
               a.sections[0].name +
-              "”. Other campaigns must pass their own checks. "
+              "”. Haven’s open bid keeps the slot filled. "
             : "Page safety overrides local relevance. "}
           {!page.page?.safety.includes("Flight disruption") &&
             objections.map((c) => c.brand + " · " + c.reason).join(", ")}

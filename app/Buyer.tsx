@@ -1,34 +1,38 @@
-import { buyerModes, buyerPreview, measure, dealId } from "../buyer";
+import { buyerPreview, measure } from "../buyer";
+import { buyerModes, deals } from "../engine";
 import { set, useDecision } from "./store";
-import { Fold } from "./controls";
+import { Fold, Uplift } from "./controls";
 export default function Buyer() {
-  const { a, d, slot, get, buyerMode, dealPrice, events } = useDecision();
-  const preview = buyerPreview(
-    a,
-    d,
-    get(slot, false),
-    buyerMode,
-    dealPrice,
-    "pilot-" + (events.length + 1),
-  );
-  const { event, request, response, open, reason, result } = preview;
+  const { a, d, market, events } = useDecision();
+  const preview = buyerPreview(a, d, market, "pilot-" + (events.length + 1));
+  const { event, request, response, reason, result } = preview;
   const stats = measure(events);
+  const terms = d.offer && deals[d.offer.id];
   return (
     <section className="card my-4 buyer">
-      <small>Buyer view · Simulated OpenRTB · Separate CPM auction</small>
-      <h2>Fitness wearables beside GPS watch content</h2>
+      <small>
+        Buyer view · Simulated OpenRTB · Same auction as the simulator
+      </small>
+      <h2>
+        {d.offer
+          ? d.offer.product + " deal · " + d.offer.dealId
+          : "No deal offered for this slot"}
+      </h2>
       <p>
-        The curator selects this rule for {dealId}. The publisher supplies slot{" "}
-        <b>{d.section.key}</b>. The ad server checks the current mapping, page
-        safety and buyer compatibility. The DSP chooses whether to bid.
+        The curator sets the deal rule. The publisher supplies slot{" "}
+        <b>{d.section.key}</b>. The ad server checks the section label, page
+        safety and buyer access. The DSP chooses whether to bid. Page-level
+        demand stays in the auction either way.
       </p>
       <div className="duo my-3">
         <div>
           <label>
             Buyer path
             <select
-              value={buyerMode}
-              onChange={(e) => set({ buyerMode: +e.target.value })}
+              value={market.mode}
+              onChange={(e) =>
+                set({ market: { ...market, mode: +e.target.value } })
+              }
             >
               {buyerModes.map((name, i) => (
                 <option key={name} value={i}>
@@ -37,29 +41,27 @@ export default function Buyer() {
               ))}
             </select>
           </label>
-          {buyerMode === 1 && (
-            <label>
-              Illustrative DSP bid · ₹ CPM
-              <input
-                type="number"
-                min="0"
-                value={dealPrice}
-                onChange={(e) =>
-                  set({ dealPrice: Math.max(0, +e.target.value) })
-                }
-              />
-            </label>
-          )}
+          <Uplift />
           <p className="my-2">
-            Ordinary demand {open ? "₹" + open + " CPM" : "unavailable"} ·{" "}
-            {event.reachable ? dealId : reason} ·{" "}
-            {event.bid ? "Deal bid ₹" + dealPrice : "No deal bid"}
+            Open bid{" "}
+            {d.open
+              ? d.open.brand + " ₹" + d.open.expected.toFixed(2) + " CPM"
+              : "unavailable"}{" "}
+            · {reason} ·{" "}
+            {event.bid && d.offer
+              ? "Deal bid ₹" + d.offer.expected.toFixed(2) + " CPM"
+              : "No deal bid"}
           </p>
           <b className="link">{result}</b>
-          <p>
-            Open competition stays active. A higher ordinary bid wins, including
-            when the deal receives no bid. Ties favour ordinary demand.
-          </p>
+          {terms && d.offer && (
+            <p>
+              Why the buyer pays more · ₹{terms.cpa} target cost per sale ×{" "}
+              {(terms.cvr * 100).toFixed(1)}% conversion = ₹
+              {(terms.cpa * terms.cvr).toFixed(2)} per click. With{" "}
+              {market.uplift}% more conversions, the same cost per sale supports
+              ₹{d.offer.bid.toFixed(2)}.
+            </p>
+          )}
         </div>
         <div className="note">
           <small>Pilot sample · This session</small>

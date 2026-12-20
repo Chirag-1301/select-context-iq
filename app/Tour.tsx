@@ -15,17 +15,17 @@ const targets = [
 ];
 const headings = [
   "Hybrid contextual targeting",
-  "Rule-based relevance scoring",
+  "Section relevance scoring",
   "Page-level safety override",
   "Asynchronous classification",
   "Cache invalidation and fallback",
   "Auction logging and measurement",
-  "Illustrative upside",
-  "Low fill changes the decision",
+  "Base case",
+  "No uplift, no gain",
 ];
 export default function Tour({ step, route }: { step: number; route: string }) {
   const origin = useRef(typeof window !== "undefined" ? window.scrollY : 0);
-  const { a, get, d, values, n } = useDecision(),
+  const { a, get, d, values, n, market } = useDecision(),
     router = useRouter();
   const [description, describe] = useState("");
   const panel = useRef<HTMLDivElement>(null),
@@ -40,42 +40,33 @@ export default function Tour({ step, route }: { step: number; route: string }) {
   const restored = step === 4 && d.status === "Hit";
   const copy = [
     stats.headline +
-      " Three-slot change " +
+      " " +
       percent(stats.change) +
-      ". GPS alone " +
+      " across three slots. Watch slot " +
       percent(page && w ? delta(page.expected, w.expected) : null) +
-      " · " +
-      (page?.id === w?.id
-        ? w?.brand + " wins both."
-        : w?.brand + " replaces " + page?.brand + "."),
-    get(1, false).reason +
-      " Only Garmin qualifies for the GPS section. At fixed 0.50% CTR, ₹" +
-      page?.expected.toFixed(2) +
-      " becomes ₹" +
-      w?.expected.toFixed(2) +
-      ".",
-    "Aero North excludes stories about flight disruption. That applies even to a positive paragraph about flights. Other advertisers have their own policies.",
-    "Context IQ classifies the article when it changes. At auction time the server reads the saved profile.",
+      ". Assumes " +
+      market.uplift +
+      "% more conversions beside matching content.",
+    gps.reason +
+      " Scores decide whether a deal may be offered. They never change a bid.",
+    "Aero North excludes stories about flight disruption. Its deal is withheld even beside a positive paragraph about flights, and Haven’s open bid keeps the slot filled.",
+    "Context IQ labels the article when it changes. At auction time the server reads the saved profile.",
     restored
       ? "Classification restored the profile. The next request hits v" +
         a.version +
         " and " +
         d.winner?.brand +
         " wins."
-      : "The edit invalidates the old mapping. Until safety is verified, affected campaigns stay out. A fresh profile restores targeting on the next request.",
-    "Unfilled requests still count. Finish opens Performance with independent publisher assumptions. These bids do not predict publisher revenue.",
-    "Independent sensitivity analysis. At " +
-      values[1][0] +
-      "% fill, request RPM rises from ₹" +
-      base.rpm +
+      : "The edit invalidates the old profile. Until page safety is verified again, affected campaigns stay out in both groups.",
+    "Unfilled requests still count. Finish opens Performance, where the pilot model covers a whole guide instead of three slots.",
+    "One deal matches about 15% of slots on a running guide, so request RPM rises from ₹" +
+      base.rpm.toFixed(2) +
       " to ₹" +
-      b.rpm +
-      ". This supports a controlled test.",
-    "CTR rises to " +
-      values[1][1] +
-      "%, but request RPM falls to ₹" +
       b.rpm.toFixed(2) +
-      ". Hold the rollout.",
+      ". This supports a controlled test.",
+    "Without extra conversions the buyer has no reason to bid more. Request RPM stays at ₹" +
+      b.rpm.toFixed(2) +
+      " and Media.net pays the processing cost. Hold the rollout.",
   ];
   function finish(destination?: string) {
     endTour();
@@ -170,7 +161,7 @@ export default function Tour({ step, route }: { step: number; route: string }) {
             {step < 6
               ? "Feature " + (step + 1) + " of 6"
               : "Performance · " +
-                (step === 6 ? "Illustrative upside" : "Low fill")}{" "}
+                (step === 6 ? "Base case" : "No uplift")}{" "}
             · Simulation
           </small>
           <button onClick={() => finish()}>Skip</button>
@@ -197,7 +188,7 @@ export default function Tour({ step, route }: { step: number; route: string }) {
           )}
           {step !== 5 && step < 7 && (
             <button className="pink" onClick={() => move(step + 1)}>
-              {step === 6 ? "Show low fill" : "Next"}
+              {step === 6 ? "Show no uplift" : "Next"}
             </button>
           )}
           {step >= 6 && (
