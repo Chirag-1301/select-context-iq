@@ -15,16 +15,23 @@ export default function Deals() {
     terms = dealTerms(id, deal.floor, market.uplift);
   const matched = Math.round(share([dealTopics[id]]));
   const buys = terms.worth >= deal.floor,
-    beats = deal.floor > openCPM;
+    beats = deal.floor > openCPM,
+    owns = c.bid * c.ctr * 1000 >= openCPM;
   const requests = 1e6 * (matched / 100);
-  const won = buys && beats ? requests * 0.9 * (pilotCase.bids / 100) : 0;
-  const verdict = !beats
-    ? "Floor too low. Nike’s " + rupees(openCPM) + " open bid wins anyway."
-    : !buys
-      ? "Priced too high. " +
-        c.brand +
-        " would pay more per sale than its target."
-      : "Both sides gain at this price.";
+  const won =
+    buys && beats && !owns ? requests * 0.9 * (pilotCase.bids / 100) : 0;
+  const verdict = owns
+    ? c.brand +
+      " already wins these slots at " +
+      rupees(openCPM) +
+      ", so a deal adds nothing."
+    : !beats
+      ? "Floor too low. Nike’s " + rupees(openCPM) + " open bid wins anyway."
+      : !buys
+        ? "Priced too high. " +
+          c.brand +
+          " would pay more per sale than its target."
+        : "Both sides gain at this price.";
   const list = guides
     .map((g) => ({
       ...g,
@@ -71,6 +78,7 @@ export default function Deals() {
             </p>
           </div>
           <button
+            disabled={owns}
             className={deal.on ? "pill" : "pink"}
             onClick={() => setDeal(id, { on: !deal.on })}
           >

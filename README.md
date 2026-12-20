@@ -26,10 +26,11 @@ Scroll through the article to compare the same paragraphs and ads side by side. 
 
 ## Value model, audit and label check
 
-- pilot() models running guides. One watch deal adds ₹605 per 10 lakh requests (+0.61%). Media.net keeps ₹91 at an assumed 15% rate, which does not cover an assumed ₹160 cost. Four deals add ₹2,290, of which Media.net keeps ₹343. One deal tests the idea and does not pay for the product.
+- pilot() models running guides. One watch deal adds ₹605 per 10 lakh requests (+0.61%) and Media.net loses ₹169 after ₹160 of lookups and ₹100 of label approval. Watch, hydration and recovery deals add ₹1,118 and lose ₹92. Shoes are excluded because Nike already wins those slots. At the same percentage gain, three deals break even at an open CPM of about ₹171. Running guides test the idea and do not pay for it.
+- The buyer test compares Garmin with a neutral ad in two sections, so slot position and other brands cannot pass the test for Garmin. The test budget is ₹5.65 lakh, of which ₹1.85 lakh is media and the rest is assumed staff time.
 - audit.ts lists every product heading on 14 publisher-owned running guides, four of them Indian, and the pages left out. Claude assigned the topics and nobody has checked them. Sections stand in for ad slots. An earlier version covered seven home-office and camping guides, averaged guides instead of sections, and did not list exclusions.
 - The label check runs the keyword rules on 61 real headings about watches, shoes, or hydration and nutrition. They find 27. This measures the keywords, not the language model.
-- sampleCell(), sampleRPM() and minimumLift() calculate the sample sizes quoted in the deck.
+- sampleProof(), passRate() and sampleRPM() calculate the sample sizes and pass rates quoted in the deck.
 
 ## Build and deploy
 
@@ -59,7 +60,7 @@ The existing release workflow builds the static export from main. The browser su
 
 - data.ts defines the synthetic fixtures. engine.ts holds the cache schema, classifier, policy filters, scoring, CPC/CPM comparison, OpenRTB preview and experiment maths. app/store.ts manages the shared Zustand session. The existing ad server retains auction execution, budgets, pacing, frequency controls, pricing and delivery.
 - Product-vector cosine distance above 0.35 triggers section labels.
-- The one-hour TTL, bids, floor prices, conversion rates, uplift, traffic, timings and costs are assumptions. No statistical or production claims are made. This cannot be used as a production safety system. No actual DSP traffic occurs.
+- The 180-day label life, approval time, bids, floor prices, conversion rates, uplift, traffic, timings and costs are assumptions. No statistical or production claims are made. This cannot be used as a production safety system. No actual DSP traffic occurs.
 - OpenRTB 2.6 Content.cat and cattax use IAB Content Taxonomy 1.0. The private partner-only extension is illustrative.
 
 ## Assets

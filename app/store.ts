@@ -14,20 +14,21 @@ import {
 } from "../engine";
 // Simulator, Deal builder and Performance share one uplift and one floor price.
 function outcome(market: Market, c: Pilot, situation = 0) {
-  return groups(pilot(c, market).average, c.cost / 1000, situation);
+  const m = pilot(c, market);
+  return groups(m.average, m.cost / 1000, situation, c.cpm);
 }
 function initial() {
   return {
     revision: 0,
     configure: false,
     market: defaultMarket,
-    pilotCase: pilotCases.Base,
+    pilotCase: pilotCases["One deal"],
     events: [] as BuyerEvent[],
     missFill: 0,
     guide: articles[0],
     index: 0,
     n: 1e6,
-    values: outcome(defaultMarket, pilotCases.Base),
+    values: outcome(defaultMarket, pilotCases["One deal"]),
     draft: {} as Bids,
     a: articles[0],
     slot: 1,
@@ -135,7 +136,7 @@ export function simulate(fault: number) {
   else if (fault === 0 || fault === 2)
     cache.set(
       a.url,
-      classify(a, 0.35, fault === 2 ? Date.now() - 4000000 : Date.now()),
+      classify(a, 0.35, fault === 2 ? Date.now() - 200 * 86400000 : Date.now()),
     );
   set({
     cache,

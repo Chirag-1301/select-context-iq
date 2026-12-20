@@ -1,9 +1,10 @@
 import {
-  minimumLift,
+  approvalCost,
+  passRate,
   pilot,
   pilotCases,
   profile,
-  sampleCell,
+  sampleProof,
   sampleRPM,
   type Pilot,
 } from "../engine";
@@ -14,18 +15,22 @@ const rupees = (n: number) =>
   (n < 0 ? "−₹" : "₹") + Math.abs(Math.round(n)).toLocaleString("en-IN");
 const about = (n: number, step: number) =>
   (Math.round(n / step) * step).toLocaleString("en-IN");
-const inputs: [keyof Pilot, string, number, number, string][] = [
-  ["matched", "Sections matched by live deals", 1, 70, "%"],
-  ["bids", "Matched requests with a deal bid", 0, 100, "%"],
-  ["rate", "Media.net rate on media spend", 5, 30, "%"],
-  ["cost", "Extra cost per 10 lakh requests", 0, 400, "₹"],
+const inputs: [keyof Pilot, string, number, number, number, string][] = [
+  ["watch", "Watch sections", 0, 40, 1, "%"],
+  ["hydration", "Hydration and nutrition sections", 0, 40, 1, "%"],
+  ["recovery", "Recovery sections", 0, 40, 1, "%"],
+  ["bids", "Matched requests with a deal bid", 0, 100, 1, "%"],
+  ["rate", "Media.net rate on media spend", 5, 30, 1, "%"],
+  ["lookup", "Lookup cost per 10 lakh requests", 0, 400, 10, "₹"],
+  ["perApproval", "Lakh requests served per label approval", 0.5, 20, 0.5, ""],
+  ["cpm", "Open CPM in the category", 50, 500, 10, "₹"],
 ];
 export function PilotModel() {
   const { pilotCase, market } = useStore();
   const m = pilot(pilotCase, market);
   return (
     <div className="card mb-5 pilotModel">
-      <small>Value model · 10 lakh requests on running guides</small>
+      <small>Value model · 10 lakh requests</small>
       <h2>
         {rupees(m.gain)} more media revenue (+{m.lift.toFixed(2)}%)
       </h2>
@@ -33,11 +38,15 @@ export function PilotModel() {
         {m.sells
           ? "Media.net keeps " +
             rupees(m.income) +
-            ". After the assumed cost it " +
+            " and spends " +
+            rupees(m.cost) +
+            " on lookups and label approval, so it " +
             (m.net < 0 ? "loses " : "makes ") +
             rupees(Math.abs(m.net)) +
+            ". Break-even needs an open CPM of about " +
+            rupees(m.breakEvenCPM ?? 0) +
             "."
-          : "The buyer does not accept the deal at this uplift and floor, so nobody gains."}
+          : "No buyer accepts a deal at this uplift and floor, so nobody gains."}
       </p>
       <div className="row flex-wrap my-3">
         {Object.entries(pilotCases).map(([name, c]) => (
@@ -53,13 +62,14 @@ export function PilotModel() {
       </div>
       <Uplift plain />
       <div className="duo mt-3">
-        {inputs.map(([k, label, min, max, unit]) => (
+        {inputs.map(([k, label, min, max, step, unit]) => (
           <label key={k}>
-            {label} · {unit === "₹" ? "₹" + pilotCase[k] : pilotCase[k] + "%"}
+            {label} · {unit === "₹" ? "₹" + pilotCase[k] : pilotCase[k] + unit}
             <input
               type="range"
               min={min}
               max={max}
+              step={step}
               value={pilotCase[k]}
               onChange={(e) =>
                 tune({ pilotCase: { ...pilotCase, [k]: +e.target.value } })
@@ -69,10 +79,12 @@ export function PilotModel() {
         ))}
       </div>
       <p>
-        One deal matches 14% of sections and four topics match 53%, from the
-        guide audit below. The other inputs are assumptions. Open bid ₹110, deal
-        floor ₹{m.floor}, 90% fill. One deal tests the idea. It does not pay for
-        the product.
+        Section shares come from the guide audit below. The rest are
+        assumptions. Shoes are left out because Nike already wins those slots.
+        Watches use a ₹{market.deals[1].floor} floor. Hydration and recovery use
+        ₹{market.deals[2].floor}. Approval costs ₹{approvalCost} per guide.
+        Higher CPMs assume the same percentage gain, and ₹300 is an example, not
+        a quote.
       </p>
     </div>
   );
@@ -96,54 +108,94 @@ export const labelCheck = {
   total: check.length,
   found: check.filter((c) => c.found).length,
 };
+const proofClicks = Math.ceil(sampleProof(118 / 105 - 1) / 100) * 400;
+export const testBudget: [string, number, string][] = [
+  [
+    "Media",
+    ((proofClicks / 0.005) * 110) / 1000,
+    about(proofClicks, 100) + " clicks at 0.50% CTR and ₹110 CPM",
+  ],
+  ["Engineering", 300000, "4 person-weeks at ₹75,000"],
+  ["Tracking and analysis", 75000, "1 person-week"],
+  ["Label review", 200 * approvalCost, "200 guides at ₹25"],
+];
 export default function Evidence() {
   const s = auditSummary();
-  const base = pilotCases.Base;
-  const expected = (base.bids / 100) * (8 / 110),
-    least = minimumLift();
+  const mark = 118 / 105 - 1,
+    clicks = Math.ceil(sampleProof(mark) / 100) * 100;
+  const chance = (u: number) =>
+    Math.round(passRate(u, clicks, mark) * 100) + "%";
   return (
     <>
       <div className="card mt-5">
         <h3>What the pilot must prove, in order</h3>
         <div className="compare">
           <div className="note">
-            <b>1. Does matching raise conversion?</b>
+            <b>1. Does matching help Garmin?</b>
             <p>
-              Show a watch ad and a shoe ad in both the watch and the shoe
-              section. Comparing all four cells cancels out slot position. About{" "}
-              {about(sampleCell(0.1, 0.12), 100)} clicks per cell detect
-              add-to-cart rising from 10% to 12% in the matching section.
+              Run the Garmin ad and a neutral ad, such as a bank card, in the
+              watch and shoe sections. The neutral ad shows what slot position
+              does on its own. What remains is Garmin’s uplift. About{" "}
+              {about(clicks, 100)} clicks per cell.
             </p>
           </div>
           <div className="note">
-            <b>2. Will the buyer accept the floor?</b>
+            <b>2. Is the result reliable?</b>
             <p>
-              At ₹118 Garmin needs 12.4% more conversions. Stop if the measured
-              uplift is lower. Otherwise ask the buyer to accept the deal.
+              The pass mark is 12.4%. A true uplift of 20% passes {chance(0.2)}{" "}
+              of the time, 5% passes {chance(0.05)} and zero passes {chance(0)}.
+              Near the pass mark it is a coin flip.
             </p>
           </div>
           <div className="note">
-            <b>3. Does the publisher earn enough more?</b>
+            <b>3. Do revenue and sales hold?</b>
             <p>
-              Compare watch slots with and without the deal. The model expects a{" "}
-              {(expected * 100).toFixed(1)}% lift, and{" "}
-              {(least * 100).toFixed(0)}% covers the assumed cost once four
-              deals run. Telling them apart takes about{" "}
-              {about(sampleRPM(expected - 0.02), 10000)} matched requests per
-              group.
+              Run the deal and compare watch slots with and without it. About{" "}
+              {about(sampleRPM((0.6 * 8) / 110), 1000)} matched requests per
+              group detect the expected 4.4% lift. Garmin tracks its real cost
+              per sale and can leave at any time.
             </p>
           </div>
         </div>
         <p>
-          80% power and 5% two-sided significance. Test 1 assumes both ads gain
-          equally from matching. Test 3 assumes 90% fill, CPM that varies by
-          twice its average, and 1.5 times the sample for repeat visits.
+          Test 1 measures engaged visits, assumed at 40% of clicks, because
+          sales are too rare to measure cheaply. It is a stand-in, so test 3
+          must confirm sales. Test 3 uses 80% power, 5% significance, 90% fill,
+          CPM that varies by twice its average, and 1.5 times the sample for
+          repeat visits.
         </p>
+        <h3 className="mt-5">What the test costs</h3>
+        <table>
+          <tbody>
+            {testBudget.map(([a, b, c]) => (
+              <tr key={a}>
+                <td>{a}</td>
+                <td>{c}</td>
+                <td>
+                  <b>₹{(b / 1e5).toFixed(2)} lakh</b>
+                </td>
+              </tr>
+            ))}
+            <tr>
+              <td>
+                <b>Total</b>
+              </td>
+              <td>Staff time and rates are assumed</td>
+              <td>
+                <b>
+                  ₹{(testBudget.reduce((s, x) => s + x[1], 0) / 1e5).toFixed(2)}{" "}
+                  lakh
+                </b>
+              </td>
+            </tr>
+          </tbody>
+        </table>
         <Fold title="How we decide">
           <p>
-            Expand only if the 95% confidence interval for RPM lift on matched
-            slots lies above the lift that covers measured cost, and every
-            guardrail holds. Hold if the result is unclear or fill drops more
+            Stop if Garmin’s uplift is below 12.4%. Expand only if revenue per
+            request rises, Garmin’s cost per sale holds, and the next category’s
+            open CPM clears the break-even shown above, recalculated with
+            measured costs. Hold if the result is unclear or fill drops more
             than half a percentage point. Roll back for a safety breach,
             sustained added P99 latency of 10 ms or more, or a cost per sale
             more than 5% above target.

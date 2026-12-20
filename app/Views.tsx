@@ -68,7 +68,7 @@ const pipeline = [
   ],
   [
     "Hybrid cache",
-    "Write fingerprinted profiles with a one-hour expiry.",
+    "Keep each label until its text changes, or 180 days.",
     "Keep classification off the request path.",
   ],
 ];

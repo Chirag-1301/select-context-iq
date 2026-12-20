@@ -20,8 +20,8 @@ test("offline custom content", () => {
 import { accident, reviseGuide, type Article } from "./data";
 import { examples as labelled, findLabel } from "./labels";
 import { buyerPreview, measure } from "./buyer";
-import { auditSummary, guides } from "./audit";
-import { labelCheck } from "./app/Evidence";
+import { auditSummary, guides, share } from "./audit";
+import { labelCheck, testBudget } from "./app/Evidence";
 import {
   buyers,
   dealTerms,
@@ -30,10 +30,10 @@ import {
   economics,
   experiment,
   groups,
-  minimumLift,
   pilot,
   pilotCases,
-  sampleCell,
+  passRate,
+  sampleProof,
   sampleRPM,
   summarize,
   type Market,
@@ -201,18 +201,49 @@ test("simulator and buyer view name the same winner and price", () => {
 test("value model", () => {
   const row = (k: string) => {
     const p = pilot(pilotCases[k]);
-    return [p.gain, p.lift, p.income, p.net].map((n) => +n.toFixed(2));
+    return [p.gain, p.lift, p.income, p.cost, p.net].map((n) => +n.toFixed(2));
   };
-  assert.deepEqual(row("Base"), [604.8, 0.61, 90.72, -69.28]);
-  assert.deepEqual(row("Four deals"), [2289.6, 2.31, 343.44, 183.44]);
-  assert.equal(pilot(pilotCases.Base, at({ uplift: 10 })).gain, 0);
-  assert.equal((pilot(pilotCases.Base).matchedLift * 1).toFixed(2), "4.36");
+  assert.deepEqual(row("One deal"), [604.8, 0.61, 90.72, 260, -169.28]);
+  assert.deepEqual(row("Three deals"), [1117.8, 1.13, 167.67, 260, -92.33]);
+  assert.equal(
+    Math.round(pilot(pilotCases["Three deals at ₹300 CPM"]).net),
+    197,
+  );
+  const three = pilotCases["Three deals"];
+  const even = pilot(three).breakEvenCPM!;
+  assert.equal(Math.round(even), 171);
+  assert.ok(Math.abs(pilot({ ...three, cpm: even }).net) < 1e-9);
+  assert.equal(pilot(pilotCases["One deal"], at({ uplift: 10 })).gain, 0);
 });
-test("sample sizes quoted in the deck", () => {
-  assert.equal(Math.round(sampleCell(0.1, 0.12)), 1919);
-  assert.equal(Math.round(sampleCell(0.03, 0.036)), 6955);
-  assert.equal((minimumLift() * 100).toFixed(1), "2.0");
-  assert.equal(Math.round(sampleRPM((0.6 * 8) / 110 - 0.02) / 1000), 192);
+test("a brand that already wins a slot gets no deal there", () => {
+  const ps = pairs(guide, at({ deals: allOn }));
+  assert.deepEqual(brands(ps), ["Nike", "Garmin", "Gatorade"]);
+  assert.equal(ps[0].hybrid.winner!.expected, 110);
+  assert.match(ps[0].hybrid.reason, /already wins this slot/);
+});
+test("buyer test size, reliability and budget quoted in the deck", () => {
+  const mark = 118 / 105 - 1;
+  assert.equal(Math.ceil(sampleProof(mark) / 100) * 100, 2100);
+  assert.deepEqual(
+    [0.2, mark, 0.05, 0].map((u) => Math.round(passRate(u, 2100, mark) * 100)),
+    [90, 50, 10, 1],
+  );
+  assert.equal(Math.round(sampleRPM((0.6 * 8) / 110) / 1000), 56);
+  assert.equal(
+    testBudget.reduce((s, x) => s + x[1], 0),
+    564800,
+  );
+});
+test("an approved label survives a day and lapses after 180", () => {
+  const day = 86400000;
+  const seen = (age: number) =>
+    decide(
+      guide,
+      1,
+      true,
+      new Map([[guide.url, classify(guide, 0.35, Date.now() - age * day)]]),
+    ).status;
+  assert.deepEqual([seen(1), seen(179), seen(181)], ["Hit", "Hit", "Stale"]);
 });
 test("audit shares used by the model match the headings", () => {
   const s = auditSummary();
@@ -220,26 +251,39 @@ test("audit shares used by the model match the headings", () => {
     [guides.length, s.indian, s.sections, s.medianTopics],
     [14, 4, 133, 5],
   );
-  assert.deepEqual([s.medianLargest, s.watch, s.four].map(Math.round), [
-    30,
-    pilotCases.Base.matched,
-    pilotCases["Four deals"].matched,
-  ]);
+  const three = pilotCases["Three deals"];
+  assert.deepEqual(
+    ["Watches", "Hydration and nutrition", "Recovery"].map((x) =>
+      Math.round(share([x])),
+    ),
+    [three.watch, three.hydration, three.recovery],
+  );
   assert.deepEqual(labelCheck, { total: 61, found: 27 });
 });
 test("rollout decisions follow contribution and guardrails", () => {
   const run = (k: string, e = {}, situation = 0) => {
     const p = pilot(pilotCases[k]);
-    const [c, x] = groups(p.average, 0.16, situation);
+    const [c, x] = groups(
+      p.average,
+      p.cost / 1000,
+      situation,
+      pilotCases[k].cpm,
+    );
     return experiment(1e6, c, x, { contribution: p.net, ...e }).decision;
   };
-  assert.match(run("Base"), /Test only/);
-  assert.match(run("Low"), /Test only/);
-  assert.match(run("Four deals"), /Worth a revenue test/);
-  assert.match(run("Four deals", {}, 1), /Hold/);
-  assert.match(run("Four deals", {}, 2), /Roll back/);
-  assert.equal(run("Four deals", { lower95: 1, cpaRise: 5 }), "Expand");
-  assert.match(run("Four deals", { lower95: 1, cpaRise: 5.1 }), /Pause/);
+  assert.match(run("One deal"), /Test only/);
+  assert.match(run("Three deals"), /Test only/);
+  assert.match(run("Three deals at ₹300 CPM"), /Worth a revenue test/);
+  assert.match(run("Three deals at ₹300 CPM", {}, 1), /Hold/);
+  assert.match(run("Three deals at ₹300 CPM", {}, 2), /Roll back/);
+  assert.equal(
+    run("Three deals at ₹300 CPM", { lower95: 1, cpaRise: 5 }),
+    "Expand",
+  );
+  assert.match(
+    run("Three deals at ₹300 CPM", { lower95: 1, cpaRise: 5.1 }),
+    /Pause/,
+  );
 });
 test("one uplift and one floor drive every page", () => {
   reset();

@@ -276,6 +276,8 @@ export function pageProfile(a: Article, parts = labelled(a)) {
     safety: [...new Set([...whole.safety, ...parts.flatMap((p) => p.safety)])],
   };
 }
+// An approval lasts until the text changes, or 180 days.
+export const labelDays = 180;
 export function classify(a: Article, threshold = 0.35, now = Date.now()) {
   const parts = labelled(a);
   const vectors = parts.map((p) => (p.topics.length ? p.topics : [-1]));
@@ -304,7 +306,7 @@ export function classify(a: Article, threshold = 0.35, now = Date.now()) {
         : ({} as Record<string, Profile>),
     hash: a.hash,
     created: now,
-    expires: now + 3600000,
+    expires: now + labelDays * 86400000,
     model: "labels-2",
   };
 }
@@ -423,7 +425,12 @@ export function decide(
   const list = local ? rank(local) : openList;
   const offers = local
     ? list
-        .filter((c) => market.deals[c.id]?.on && c.reason === "Eligible")
+        .filter(
+          (c) =>
+            market.deals[c.id]?.on &&
+            c.reason === "Eligible" &&
+            c.id !== open?.id,
+        )
         .map((c) => {
           const floor = market.deals[c.id].floor;
           return {
@@ -496,15 +503,20 @@ export function decide(
                 cpm(offer.floor) +
                 " floor does not beat the open bid." +
                 fallbackText
-              : blocked
-                ? blocked.brand +
-                  "’s deal is withheld. " +
-                  blocked.reason +
-                  "." +
-                  fallbackText
-                : (local.topics.length
-                    ? "No deal is live for this topic."
-                    : "No product topic in this section.") + fallbackText;
+              : local.topics.some(
+                    (id) => market.deals[id]?.on && id === open?.id,
+                  )
+                ? open!.brand +
+                  " already wins this slot, so a deal adds nothing."
+                : blocked
+                  ? blocked.brand +
+                    "’s deal is withheld. " +
+                    blocked.reason +
+                    "." +
+                    fallbackText
+                  : (local.topics.length
+                      ? "No deal is live for this topic."
+                      : "No product topic in this section.") + fallbackText;
   return {
     open,
     offer,
@@ -591,74 +603,133 @@ export function metrics(n: number, fill: number, ctr: number, ecpm: number) {
   };
 }
 
-// Pilot model for running guides. The matched share comes from audit.ts. The
-// other inputs are assumptions.
+// Value model for running guides. Section shares come from audit.ts. Shoes are
+// left out because Nike already wins those slots in the open auction. The other
+// inputs are assumptions.
 export type Pilot = {
-  matched: number;
+  watch: number;
+  hydration: number;
+  recovery: number;
   bids: number;
   rate: number;
-  cost: number;
-};
-const share = { rate: 15, cost: 160 };
-export const pilotCases: Record<string, Pilot> = {
-  Low: { matched: 5, bids: 30, ...share },
-  Base: { matched: 14, bids: 60, ...share },
-  High: { matched: 25, bids: 80, ...share },
-  "Four deals": { matched: 53, bids: 60, ...share },
+  lookup: number;
+  perApproval: number;
+  cpm: number;
 };
 export const openCPM = 110;
+export const approvalCost = 25; // ₹ for about five minutes of review per guide
+const base = {
+  watch: 14,
+  hydration: 0,
+  recovery: 0,
+  bids: 60,
+  rate: 15,
+  lookup: 160,
+  perApproval: 2.5, // lakh requests served before the text changes
+  cpm: openCPM,
+};
+export const pilotCases: Record<string, Pilot> = {
+  "One deal": base,
+  "Three deals": { ...base, hydration: 12, recovery: 7 },
+  "Three deals at ₹300 CPM": {
+    ...base,
+    hydration: 12,
+    recovery: 7,
+    cpm: 300,
+  },
+};
 export function pilot(c: Pilot, market = defaultMarket, n = 1e6, fill = 90) {
-  const floor = market.deals[1].floor,
-    terms = dealTerms(1, floor, market.uplift);
-  const sells = floor > openCPM && terms.worth >= floor && market.deals[1].on;
-  const premium = sells ? floor - openCPM : 0;
-  const impressions = (n * fill) / 100;
-  const won = sells ? (((impressions * c.matched) / 100) * c.bids) / 100 : 0;
-  const before = (impressions * openCPM) / 1000,
-    gain = (won * premium) / 1000,
-    income = (gain * c.rate) / 100,
-    cost = (n / 1e6) * c.cost;
+  const terms = dealTerms(1, market.deals[1].floor, market.uplift);
+  // Recovery has no buyer in the demo, so it is priced like hydration.
+  const topics = [
+    { share: c.watch, id: 1, live: market.deals[1].on },
+    { share: c.hydration, id: 2, live: true },
+    { share: c.recovery, id: 2, live: true },
+  ].map((t) => {
+    const floor = market.deals[t.id].floor;
+    const sells =
+      t.live &&
+      floor > openCPM &&
+      dealTerms(t.id, floor, market.uplift).worth >= floor;
+    return { ...t, premium: sells ? floor - openCPM : 0 };
+  });
+  const impressions = (n * fill) / 100,
+    scale = c.cpm / openCPM;
+  const before = (impressions * c.cpm) / 1000;
+  const weight = (f: (t: (typeof topics)[number]) => number) =>
+    topics.reduce((s, t) => s + (t.share / 100) * f(t), 0);
+  const won = impressions * (c.bids / 100) * weight((t) => (t.premium ? 1 : 0));
+  const gain =
+    (impressions * (c.bids / 100) * weight((t) => t.premium) * scale) / 1000;
+  const income = (gain * c.rate) / 100;
+  const approvals = (n / (c.perApproval * 1e5)) * approvalCost,
+    cost = (n / 1e6) * c.lookup + approvals;
   return {
-    floor,
     terms,
-    sells,
-    premium,
+    sells: gain > 0,
+    matched: c.watch + c.hydration + c.recovery,
     won,
     before,
     gain,
     lift: before ? (gain / before) * 100 : 0,
     income,
+    approvals,
     cost,
     net: income - cost,
     average: impressions ? ((before + gain) / impressions) * 1000 : 0,
-    matchedLift: ((c.bids / 100) * premium * 100) / openCPM,
+    // Open CPM at which the same percentage gain covers the cost.
+    breakEvenCPM: income > 0 ? (c.cpm * cost) / income : null,
   };
 }
 const z2 = (1.959964 + 0.841621) ** 2; // 5% two-sided significance, 80% power
-// Requests per group to show an expected lift is above a minimum.
-export function sampleRPM(gap: number, fill = 0.9, cv = 2, design = 1.5) {
+// Requests per group to detect a lift in revenue per request.
+export function sampleRPM(lift: number, fill = 0.9, cv = 2, design = 1.5) {
   const spread = (fill * (1 + cv * cv) - fill * fill) / (fill * fill);
-  return ((2 * z2 * spread) / gap ** 2) * design;
+  return ((2 * z2 * spread) / lift ** 2) * design;
 }
-// Clicks per cell for a two-ad, two-section test. Both ads are assumed to gain
-// the same amount in their matching section, so slot position cancels out.
-export function sampleCell(from: number, to: number) {
-  const noise = 2 * (from * (1 - from) + to * (1 - to));
-  return (z2 * noise) / (2 * (to - from)) ** 2;
+// Buyer test. Garmin and a neutral ad both run in the watch section and in
+// another section. Garmin's change divided by the neutral ad's change is
+// Garmin's own uplift, with slot position removed.
+const spreadOf = (rate: number, uplift: number) => {
+  const odds = (p: number) => (1 - p) / p;
+  return 3 * odds(rate) + odds(rate * (1 + uplift));
+};
+const normal = (x: number) => {
+  // Abramowitz and Stegun 7.1.26
+  const t = 1 / (1 + (0.3275911 * Math.abs(x)) / Math.SQRT2);
+  const tail =
+    0.5 *
+    t *
+    (0.254829592 +
+      t *
+        (-0.284496736 +
+          t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) *
+    Math.exp((-x * x) / 2);
+  return x >= 0 ? 1 - tail : tail;
+};
+// Chance that the measured uplift reaches the pass mark.
+export function passRate(
+  uplift: number,
+  clicks: number,
+  mark: number,
+  rate = 0.4,
+) {
+  const error = Math.sqrt(spreadOf(rate, uplift) / clicks);
+  return normal((Math.log(1 + uplift) - Math.log(1 + mark)) / error);
 }
-// Lift on matched slots that covers the assumed cost with four deals live.
-export function minimumLift(c = pilotCases["Four deals"]) {
-  const matchedSpend = 1e6 * 0.9 * (c.matched / 100) * (openCPM / 1000);
-  return c.cost / (c.rate / 100) / matchedSpend;
+// Clicks per cell so that a weak uplift passes only one time in ten.
+export function sampleProof(mark: number, weak = 0.05, rate = 0.4) {
+  const gap = Math.log(1 + mark) - Math.log(1 + weak);
+  return (1.281552 ** 2 * spreadOf(rate, weak)) / gap ** 2;
 }
-export const situations = [
-  "Current inputs",
-  "Timeouts cut fill",
-  "Safety or latency failure",
-];
-export function groups(average: number, costPer1000: number, situation = 0) {
+export function groups(
+  average: number,
+  costPer1000: number,
+  situation = 0,
+  cpm = openCPM,
+) {
   return [
-    [90, 0.5, openCPM, 0, 3, 97, 0.3],
+    [90, 0.5, cpm, 0, 3, 97, 0.3],
     [
       [90, 0.5, average, 0, 6, 95, 0.3 + costPer1000],
       [87, 0.5, average, 0, 9, 92, 0.3 + costPer1000],
@@ -666,7 +737,11 @@ export function groups(average: number, costPer1000: number, situation = 0) {
     ][situation],
   ];
 }
-
+export const situations = [
+  "Current inputs",
+  "Timeouts cut fill",
+  "Safety or latency failure",
+];
 type Evidence = {
   lower95?: number;
   contribution?: number;
@@ -708,7 +783,7 @@ export function experiment(
               : b.rpm <= a.rpm || !a.rpm
                 ? "Hold. The deal adds no revenue."
                 : e.contribution !== undefined && e.contribution <= 0
-                  ? "Test only. This volume does not cover the assumed cost."
+                  ? "Test only. This does not cover the assumed cost."
                   : e.lower95 !== undefined && e.lower95 <= 0
                     ? "Hold. Expansion criteria are unmet."
                     : e.lower95 !== undefined &&

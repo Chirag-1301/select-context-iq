@@ -115,10 +115,10 @@ export default function App({ route }: { route: string }) {
             trigger a deal until you approve it. Keyword safety checks can miss
             risks or flag harmless text, so this is not a production safety
             system. Conversion uplift, bids, bid rate, costs and Media.net’s
-            rate are assumptions. Labels expire after one hour. No live ad
-            requests or user profiling. Independent IIM Bangalore APM case study
-            by Chirag Khandelwal. Photography from Unsplash, fonts via
-            Fontsource. See repository for asset credits.
+            rate are assumptions. An approval lasts until the text changes, or
+            180 days. No live ad requests or user profiling. Independent IIM
+            Bangalore APM case study by Chirag Khandelwal. Photography from
+            Unsplash, fonts via Fontsource. See repository for asset credits.
           </p>
         </details>
       </main>

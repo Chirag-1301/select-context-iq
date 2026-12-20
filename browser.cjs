@@ -312,15 +312,16 @@ const { chromium } = require("playwright"),
     await p.getByText(/₹99 → ₹99$/).waitFor({ timeout: 30000 });
     await click("Reset demo");
     await click("Performance");
-    await p.getByText(/Test only. This volume/).waitFor({ timeout: 30000 });
+    await p.getByText(/Test only. This does not/).waitFor({ timeout: 30000 });
     await shot("performance");
-    await click("Four deals");
-    await p.getByText(/₹99 → ₹101.29/).waitFor();
+    await click("Three deals at ₹300 CPM");
+    await p.getByText(/₹270 → ₹273.05/).waitFor();
     await p.getByText(/Worth a revenue test/).waitFor();
     await click("Timeouts cut fill");
     await p.getByText(/Hold\. Fewer filled/).waitFor();
     await click("Safety or latency failure");
     await p.getByText("Roll back to page-level targeting").waitFor();
+    await click("One deal");
     await click("Current inputs");
     await p.setViewportSize({ width: 390, height: 844 });
     await shot("performance-mobile");
@@ -342,16 +343,16 @@ const { chromium } = require("playwright"),
     await click("Current inputs");
     const slider = p.getByRole("slider", { name: /Hybrid fill/ });
     await slider.fill("85");
-    await p.getByText(/₹99 → ₹95.66/).waitFor();
+    await p.getByText(/₹99 → ₹94.07/).waitFor();
     await p.getByText(/Hold. Fewer filled/).waitFor();
     await slider.fill("88");
-    await p.getByText(/RPM \+0.04%.*20,000 fewer/).waitFor();
+    await p.getByText(/RPM −1.62%.*20,000 fewer/).waitFor();
     await slider.fill("89.5");
-    await p.getByText(/₹99 → ₹100.73/).waitFor();
+    await p.getByText(/₹99 → ₹99.05/).waitFor();
     await click("Take a tour");
     for (let i = 0; i < 5; i++) await click("Next");
     await click("Finish");
-    await p.getByText(/₹99 → ₹100.73/).waitFor();
+    await p.getByText(/₹99 → ₹99.05/).waitFor();
     assert.ok(
       await p.getByRole("textbox", { name: "Average CPM" }).last().isVisible(),
     );
