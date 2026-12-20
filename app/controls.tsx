@@ -136,7 +136,7 @@ export const stages = [
   "Content discovery",
   "Content extraction",
   "Section mapping",
-  "Semantic classification",
+  "Rule-based demo",
   "Brand safety",
   "Hybrid cache",
 ];
@@ -200,6 +200,9 @@ export function Cache() {
             v{a.version} request · Page safety unverified · Refresh queued
           </p>
         )}
+        {d.mappingFailure && (
+          <p>{d.mappingFailure} · Verified page fallback · Refresh queued</p>
+        )}
         {ready && <p>Fresh profile available for the next request.</p>}
         {tour < 0 && (
           <div className="row flex-wrap mt-3">
@@ -231,7 +234,9 @@ export function Cache() {
         Test fallback{" "}
         <select
           disabled={phase >= 0}
-          value={d.status === "Miss" ? 1 : d.status === "Stale" ? 2 : fault}
+          value={
+            fault || (d.status === "Miss" ? 1 : d.status === "Stale" ? 2 : 0)
+          }
           onChange={(e) => {
             simulate(+e.target.value);
             logPair();
@@ -318,11 +323,9 @@ export function Auction({ decision }: { decision?: Decision }) {
       <p>
         Page safety → product evidence and a minimum auction score of{" "}
         {d.minScore}/100 → expected CPM. Product, topic, intent and page context
-        carry up to 40, 30, 20 and 10 points. Round the sum before adjusting
-        CTR. Illustrative assumption · A relevance score of 50 is neutral. Each
-        point shifts baseline CTR by 1% relative, capped at ±45%. This
-        simplified auction uses CPC bid × adjusted CTR × 1,000 or direct CPM.
-        External buyers control their own bids.
+        carry up to 40, 30, 20 and 10 points. Rule-based demo · Scores never
+        change CTR. Illustrative bid comparison uses CPC × fixed assumed CTR ×
+        1,000 or the supplied CPM. External buyers control their own bids.
       </p>
       {d.list.map((c) => (
         <div key={c.id} className="note">
@@ -341,9 +344,7 @@ export function Auction({ decision }: { decision?: Decision }) {
             <>
               {c.kind === "CPC" ? (
                 <>
-                  CTR {(c.ctr * 100).toFixed(2)}% × {c.modifier.toFixed(2)} ={" "}
-                  {(c.predicted * 100).toFixed(3)}%<br />₹{c.bid} ×{" "}
-                  {+c.predicted.toFixed(8)} × 1,000
+                  ₹{c.bid} × {(c.ctr * 100).toFixed(2)}% assumed CTR × 1,000
                 </>
               ) : (
                 <>CPM ₹{c.bid}</>
@@ -380,13 +381,21 @@ export function AuctionLog() {
             <div key={l.id} className="note">
               <b>
                 {l.strategy} ·{" "}
-                {l.winner ? l.winner + " · " + l.delivery : "No fill"}
+                {l.winner ? l.winner + " · " + l.delivery : l.delivery}
               </b>
               <p>
                 Request ID {l.id} · Slot ID {l.slot} · Version v{l.version} ·
                 Cache {l.cache} · {l.latency} ms simulated
               </p>
               <p>
+                {l.expected !== undefined && (
+                  <>
+                    ₹{l.expected.toFixed(2)} expected CPM ·{" "}
+                    {l.ctr !== undefined && (
+                      <>{(l.ctr * 100).toFixed(2)}% assumed CTR · </>
+                    )}
+                  </>
+                )}
                 {l.safety} · Auction score {l.score ?? "—"} · Bid {l.bid} ·
                 Fallback {l.fallback || "None"}
               </p>

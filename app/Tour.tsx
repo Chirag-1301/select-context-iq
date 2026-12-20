@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { set, endTour, useDecision, visit, recover } from "./store";
-import { experiment, summarize } from "../engine";
+import { experiment, economics, delta, percent } from "../engine";
 
 const targets = [
   ".tourPair",
@@ -15,12 +15,12 @@ const targets = [
 ];
 const headings = [
   "Hybrid contextual targeting",
-  "Semantic relevance scoring",
+  "Rule-based relevance scoring",
   "Page-level safety override",
   "Asynchronous classification",
   "Cache invalidation and fallback",
   "Auction logging and measurement",
-  "Publisher revenue at base fill",
+  "Illustrative upside",
   "Low fill changes the decision",
 ];
 export default function Tour({ step, route }: { step: number; route: string }) {
@@ -33,34 +33,28 @@ export default function Tour({ step, route }: { step: number; route: string }) {
   const gps = get(1, true),
     page = get(1, false).winner,
     w = gps.winner;
-  const count = summarize(
+  const stats = economics(
     a.sections.map((_, i) => ({ page: get(i, false), hybrid: get(i, true) })),
   );
   const { a: base, b } = experiment(n, values[0], values[1]);
   const restored = step === 4 && d.status === "Hit";
   const copy = [
-    "One guide covers shoes, watches and hydration. Nearby context changes " +
-      count.switches +
-      " of " +
-      a.sections.length +
-      " winners. In the GPS watch slot, " +
-      w?.brand +
-      " replaces " +
-      page?.brand +
+    stats.headline +
+      " Three-slot change " +
+      percent(stats.change) +
+      ". GPS alone " +
+      percent(page && w ? delta(page.expected, w.expected) : null) +
+      " · " +
+      (page?.id === w?.id
+        ? w?.brand + " wins both."
+        : w?.brand + " replaces " + page?.brand + "."),
+    get(1, false).reason +
+      " Only Garmin qualifies for the GPS section. At fixed 0.50% CTR, ₹" +
+      page?.expected.toFixed(2) +
+      " becomes ₹" +
+      w?.expected.toFixed(2) +
       ".",
-    page?.brand +
-      " bids ₹" +
-      page?.bid +
-      " but scores " +
-      gps.list.find((c) => c.id === page?.id)?.score +
-      " for watches. " +
-      w?.brand +
-      " bids ₹" +
-      w?.bid +
-      ", scores " +
-      w?.score +
-      " and qualifies. A higher bid cannot bypass eligibility.",
-    "The paragraph mentions travel, but the article reports an accident. The airline’s exclusion applies to the whole page.",
+    "Aero North excludes stories about flight disruption. That applies even to a positive paragraph about flights. Other advertisers have their own policies.",
     "Context IQ classifies the article when it changes. At auction time the server reads the saved profile.",
     restored
       ? "Classification restored the profile. The next request hits v" +
@@ -69,8 +63,8 @@ export default function Tour({ step, route }: { step: number; route: string }) {
         d.winner?.brand +
         " wins."
       : "The edit invalidates the old mapping. Until safety is verified, affected campaigns stay out. A fresh profile restores targeting on the next request.",
-    "An unfilled request still counts in its assigned group. Dropping it would overstate publisher revenue.",
-    "At " +
+    "Unfilled requests still count. Finish opens Performance with independent publisher assumptions. These bids do not predict publisher revenue.",
+    "Independent sensitivity analysis. At " +
       values[1][0] +
       "% fill, request RPM rises from ₹" +
       base.rpm +
@@ -156,7 +150,8 @@ export default function Tour({ step, route }: { step: number; route: string }) {
           return;
         }
         if (e.key === "ArrowLeft") move(step - 1);
-        if (e.key === "ArrowRight") move(step + 1);
+        if (e.key === "ArrowRight")
+          step === 5 ? finish("performance") : move(step + 1);
         if (e.key === "Tab") {
           const buttons = Array.from(panel.current!.querySelectorAll("button"));
           const index = buttons.indexOf(
@@ -174,7 +169,8 @@ export default function Tour({ step, route }: { step: number; route: string }) {
           <small>
             {step < 6
               ? "Feature " + (step + 1) + " of 6"
-              : "Performance · " + (step === 6 ? "Base case" : "Low fill")}{" "}
+              : "Performance · " +
+                (step === 6 ? "Illustrative upside" : "Low fill")}{" "}
             · Simulation
           </small>
           <button onClick={() => finish()}>Skip</button>
@@ -189,7 +185,17 @@ export default function Tour({ step, route }: { step: number; route: string }) {
               Show recovery
             </button>
           )}
-          {step < 7 && (
+          {step === 5 && (
+            <>
+              <button className="link" onClick={() => move(6)}>
+                Compare scenarios
+              </button>
+              <button className="pink" onClick={() => finish("performance")}>
+                Finish
+              </button>
+            </>
+          )}
+          {step !== 5 && step < 7 && (
             <button className="pink" onClick={() => move(step + 1)}>
               {step === 6 ? "Show low fill" : "Next"}
             </button>

@@ -5,7 +5,7 @@ import Tour from "./Tour";
 import Link from "next/link";
 import { motion, MotionConfig } from "motion/react";
 import { CirclePlay, RotateCcw, Menu, X } from "lucide-react";
-import { reset, startTour, useStore } from "./store";
+import { reset, autoTour, startTour, useStore } from "./store";
 import Simulator from "./Simulator";
 import { Flow, Performance } from "./Views";
 const paths = ["simulator", "performance"];
@@ -14,16 +14,9 @@ export default function App({ route }: { route: string }) {
   const router = useRouter(),
     tour = useStore((s) => s.tour),
     revision = useStore((s) => s.revision);
-  const [invite, show] = useState(false);
-  function dismiss() {
-    show(false);
-    try {
-      localStorage.setItem("select-tour-v2", "seen");
-    } catch {}
-  }
   function begin() {
     M(false);
-    dismiss();
+
     startTour();
   }
   useEffect(() => {
@@ -32,17 +25,11 @@ export default function App({ route }: { route: string }) {
       return;
     }
     const url = new URL(location.href);
-    if (url.searchParams.get("tour") === "1") {
+    if (url.searchParams.has("tour")) {
       url.searchParams.delete("tour");
       history.replaceState(null, "", url);
-      begin();
-    } else if (useStore.getState().tour < 0) {
-      try {
-        show(!localStorage.getItem("select-tour-v2"));
-      } catch {
-        show(true);
-      }
     }
+    autoTour(document);
   }, [route, router]);
   const view =
     tour >= 6
@@ -96,7 +83,7 @@ export default function App({ route }: { route: string }) {
               className="row"
               onClick={() => {
                 M(false);
-                dismiss();
+
                 reset();
                 router.push("/");
               }}
@@ -106,15 +93,6 @@ export default function App({ route }: { route: string }) {
             </button>
           </div>
         </nav>
-        {invite && tour < 0 && (
-          <aside className="row flex-wrap invitation">
-            <button className="purple" onClick={begin}>
-              <CirclePlay />
-              Take the 60-second tour
-            </button>
-            <button onClick={dismiss}>Explore on my own</button>
-          </aside>
-        )}
         <div key={revision}>
           {view === "performance" ? (
             <Performance />
@@ -131,11 +109,12 @@ export default function App({ route }: { route: string }) {
         <details>
           <summary>Model assumptions and credits</summary>
           <p>
-            Illustrative English dictionary scoring. Page exclusions override
+            Rule-based demo · English dictionary matches may miss paraphrases
+            and safety risks or flag benign text. Page exclusions override
             section matches. Unverified safety withholds campaigns requiring
             checks. Section profiles are stored above 0.35 product-vector cosine
-            distance. Profiles expire after one hour. No live requests or user
-            profiling. Independent IIM Bangalore APM case study by Chirag
+            distance. Profiles expire after one hour. No live ad requests or
+            user profiling. Independent IIM Bangalore APM case study by Chirag
             Khandelwal. Photography from Unsplash, fonts via Fontsource. See
             repository for asset credits.
           </p>

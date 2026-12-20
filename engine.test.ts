@@ -15,8 +15,8 @@ test("placement matching and page baseline", () =>
   }));
 test("safety before bid and advertiser-specific policies", () => {
   const d = decide(incident, 0, true, cache, 0, { 3: 500 });
-  assert.equal(d.winner?.brand, "Haven");
-  assert.match(d.list.find((c) => c.id === 3)!.reason, /Accident/);
+  assert.equal(d.winner?.brand, undefined);
+  assert.match(d.list.find((c) => c.id === 3)!.reason, /Flight disruption/);
 });
 test("conditional review and hard exclusion", () => {
   assert.deepEqual(
@@ -47,7 +47,7 @@ test("missing mapping", () =>
 test("fingerprint invalidation", () =>
   assert.equal(decide({ ...guide, hash: 23 }, 0, true, cache).status, "Stale"));
 test("timeout", () =>
-  assert.equal(decide(guide, 0, true, cache, 4).source, "Baseline"));
+  assert.equal(decide(guide, 0, true, cache, 4).source, "Page"));
 test("score bounds and economic override", () => {
   const d = decide(guide, 1, true, cache, 0, { 0: 100 });
   assert.ok(d.list.every((c) => c.score >= 0 && c.score <= 100));
@@ -100,14 +100,14 @@ test("page-only ranking is independent of slot mapping", () => {
 });
 test("a configurable relevance floor can reject all candidates", () => {
   assert.equal(
-    decide(guide, 0, false, cache, 0, {}, false, 0.45, 90).winner,
+    decide(guide, 0, false, cache, 0, {}, false, 90).winner,
     undefined,
   );
 });
 
 import { experiment, scenariosRPM, cutoff } from "./engine";
 import { editArticle, logPair, reset, useStore, simulate } from "./app/store";
-test("slide 5 uses auction score for CTR and local score for fit", () => {
+test("slide 5 keeps CTR independent of eligibility", () => {
   const p = decide(guide, 1, false, cache),
     h = decide(guide, 1, true, cache);
   assert.deepEqual(
@@ -117,25 +117,25 @@ test("slide 5 uses auction score for CTR and local score for fit", () => {
   assert.deepEqual(
     h.list.map((c) => [c.brand, c.score, c.reason === "Eligible"]),
     [
-      ["Garmin", 100, true],
       ["Nike", 35, false],
+      ["Garmin", 100, true],
       ["Gatorade", 35, false],
     ],
   );
   assert.equal(h.minScore, cutoff);
   assert.deepEqual(
     [p, h].map((d) => [
-      (100 * d.winner!.predicted).toFixed(3),
+      (100 * d.winner!.ctr).toFixed(3),
       d.winner!.expected.toFixed(2),
     ]),
     [
-      ["0.615", "135.30"],
-      ["0.725", "152.25"],
+      ["0.500", "110.00"],
+      ["0.500", "105.00"],
     ],
   );
   assert.equal(
-    ((h.winner!.expected / p.winner!.expected - 1) * 100).toFixed(1),
-    "12.5",
+    ((h.winner!.expected / p.winner!.expected - 1) * 100).toFixed(2),
+    "-4.55",
   );
 });
 test("unknown safety prevents delivery, missing mapping retains the page block", () => {
@@ -347,4 +347,205 @@ test("retired examples retain their underlying simulations", () => {
     ),
     ["Aero North", "Haven"],
   );
+});
+import { accident, reviseGuide } from "./data";
+import {
+  economics,
+  delta,
+  percent,
+  matchCTR,
+  stressFill,
+  deliveryNote,
+} from "./engine";
+import { buyerPreview, measure, dealId } from "./buyer";
+const compare = (bids: Record<number, number> = {}) =>
+  guide.sections.map((_, i) => ({
+    page: decide(guide, i, false, cache, 0, bids),
+    hybrid: decide(guide, i, true, cache, 0, bids),
+  }));
+test("equal-weighted CPMs and per-slot changes have separate denominators", () => {
+  const pairs = compare();
+  assert.deepEqual(
+    pairs.map(({ page, hybrid }) => [
+      page.winner!.expected,
+      hybrid.winner!.expected,
+      percent(delta(page.winner!.expected, hybrid.winner!.expected)),
+    ]),
+    [
+      [110, 110, "0%"],
+      [110, 105, "−4.55%"],
+      [110, 100, "−9.09%"],
+    ],
+  );
+  assert.deepEqual(
+    pairs[1].page.list.map((c) => c.score),
+    [73, 73, 73],
+  );
+  assert.equal(matchCTR(pairs[1].page, pairs[1].hybrid)?.toFixed(3), "0.524");
+  assert.equal(
+    economics(pairs).headline,
+    "Two placements change. At equal CTR, average expected CPM falls from ₹110 to ₹105.",
+  );
+  const changed = compare({ 2: 21 });
+  assert.equal(changed[1].page.winner!.brand, "Nike");
+  assert.equal(changed[1].page.winner!.expected, 110);
+  assert.equal(
+    percent(
+      delta(
+        changed[1].page.winner!.expected,
+        changed[1].hybrid.winner!.expected,
+      ),
+    ),
+    "−4.55%",
+  );
+  assert.equal(economics(changed).to?.toFixed(2), "106.67");
+  assert.equal(percent(economics(changed).change), "−3.03%");
+  const high = compare({ 1: 23 })[1];
+  assert.equal(high.hybrid.winner!.expected, 115);
+  assert.match(high.page.reason, /Garmin wins/);
+  assert.equal(matchCTR(high.page, compare({ 1: 0 })[1].hybrid), null);
+  assert.equal(delta(0, 1), null);
+});
+function runBuyer(a = guide, i = 1, mode = 1, price = 105, fault = 0) {
+  const c = new Map([[a.url, classify(a)]]);
+  return buyerPreview(
+    a,
+    decide(a, i, true, c, fault),
+    decide(a, i, false, c, fault),
+    mode,
+    price,
+  );
+}
+test("deal path requires a verified compatible GPS placement and never displaces stronger demand", () => {
+  const preview = runBuyer();
+  assert.equal((preview.request.imp[0] as any).pmp.deals[0].id, dealId);
+  assert.equal(preview.response.seatbid[0].bid[0].dealid, dealId);
+  assert.equal(preview.result, "Open bid wins");
+  assert.equal(runBuyer(guide, 1, 1, 120).event.win, true);
+  const none = runBuyer(guide, 1, 3);
+  assert.equal(none.response.seatbid.length, 0);
+  assert.equal(none.result, "Open bid wins");
+  assert.equal(none.event.reachable, true);
+  const open = runBuyer(guide, 1, 0);
+  assert.match(JSON.stringify(open.request), /IAB17/);
+  for (const x of [
+    open,
+    runBuyer(guide, 0),
+    runBuyer(guide, 2),
+    runBuyer(guide, 1, 2),
+    ...[1, 2, 3, 4].map((f) => runBuyer(guide, 1, 1, 105, f)),
+  ]) {
+    assert.ok(!JSON.stringify(x.request).includes(dealId));
+    assert.equal(x.event.bid, false);
+  }
+  assert.equal(measure([]).share, null);
+  assert.deepEqual(
+    measure([preview.event, preview.event, { ...open.event, id: "2" }]),
+    { requests: 2, reachable: 1, share: 50, bids: 1, wins: 0 },
+  );
+});
+test("both arms withhold promotional ads on severe pages, disruption excludes the airline everywhere", () => {
+  const severe = new Map([[accident.url, classify(accident)]]);
+  for (const h of [false, true])
+    for (const i of [0, 1, 2]) {
+      assert.equal(decide(accident, i, h, severe).winner, undefined);
+      assert.match(
+        decide(incident, i, h, cache).list.find((c) => c.id === 3)!.reason,
+        /Flight disruption/,
+      );
+    }
+});
+test("page verification survives mapping failure only", () => {
+  for (const f of [3, 4]) {
+    const d = decide(guide, 1, true, cache, f);
+    assert.equal(d.winner!.brand, "Nike");
+    assert.equal(d.local, undefined);
+    assert.match(d.reason, /Refresh queued/);
+  }
+  for (const override of [
+    { key: "other" },
+    { publisher: "unverified" },
+    { expires: 0 },
+    { version: 0 },
+  ]) {
+    const d = decide(
+      guide,
+      1,
+      true,
+      new Map([[guide.url, { ...classify(guide), ...override }]]),
+      4,
+    );
+    assert.equal(d.winner, undefined);
+  }
+});
+test("unseen section edits recompute context, preserve privacy and respect global exclusions", () => {
+  const a = reviseGuide(
+    guide,
+    "My private notes",
+    "Long run",
+    "I choose a GPS watch after a 19 mile test.",
+  );
+  const b = reviseGuide(
+    a,
+    a.title,
+    "Tonight",
+    "Watching the moon from the balcony.",
+  );
+  const c = reviseGuide(
+    a,
+    "Grieving families",
+    a.sections[1].name,
+    a.sections[1].text,
+  );
+  assert.ok(runBuyer(a).event.reachable);
+  assert.ok(!JSON.stringify(runBuyer(a).request).includes("private notes"));
+  assert.equal(runBuyer(b).event.reachable, false);
+  assert.equal(runBuyer(c).result, "No fill");
+  assert.equal(
+    decide(b, 1, true, new Map([[b.url, classify(b)]])).winner,
+    undefined,
+  );
+});
+test("paid fill sensitivity, incremental cost and miss stress", () => {
+  for (const [fill, rpm, hold] of [
+    [78, 85.8, true],
+    [85, 93.5, true],
+    [88, 96.8, true],
+    [89, 97.9, false],
+    [90, 99, false],
+  ] as const) {
+    const t = [fill, ...base.slice(1)],
+      e = experiment(1e6, control, t);
+    assert.equal(e.b.rpm, rpm);
+    assert.equal(e.decision.startsWith("Hold"), hold);
+    assert.equal(Math.round(e.extra * 1000), 160);
+    if (fill === 88)
+      assert.equal(
+        deliveryNote(1e6, control, t),
+        "RPM +7.56%. Hold expansion. At 10 lakh requests, 20,000 fewer paid impressions exceed the proposed 10,000 limit. Check which publishers lost fill.",
+      );
+  }
+  assert.equal(stressFill(control, base, 0)?.toFixed(2), "88.14");
+  assert.equal(stressFill(control, base, 90), 90);
+});
+test("only approved unmatched sections receive unpaid house copy", () => {
+  reset();
+  const a = reviseGuide(guide, guide.title, "Garden", "Plant tomatoes in May.");
+  const store = new Map([[a.url, classify(a)]]);
+  const d = decide(a, 1, true, store);
+  assert.equal(d.house, true);
+  assert.equal(d.winner, undefined);
+  assert.match(d.delivery, /₹0/);
+  assert.equal(
+    summarize([{ page: decide(a, 1, false, store), hybrid: d }]).lost,
+    1,
+  );
+  assert.equal(decide(a, 1, true, new Map()).house, false);
+  assert.equal(decide(incident, 0, true, cache).house, false);
+  simulate(0);
+  editArticle();
+  simulate(4);
+  const s = useStore.getState();
+  assert.equal(decide(s.a, 1, true, s.cache, s.fault).status, "Stale");
+  reset();
 });

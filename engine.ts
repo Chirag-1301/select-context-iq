@@ -98,7 +98,12 @@ export const campaigns = rows.map(
     kind: id === 10 ? "CPM" : "CPC",
     ctr: 0.005,
     policy: {
-      hard: ["Violence", ...(id === 4 ? [] : ["Accident"])],
+      hard: [
+        "Severe coverage",
+        "Violence",
+        "Accident",
+        ...(id === 3 ? ["Flight disruption"] : []),
+      ],
       negative: id === 0 ? ["attack"] : [],
       exceptions: id === 0 ? ["Sports technique"] : [],
     },
@@ -114,6 +119,17 @@ export function profile(raw: string) {
   const sport = /\b(marathon|running|runners?|uphill|fitness)\b/.test(text);
   if (sport && !cats.includes(0)) cats.push(0);
   const safety = [
+    ...(/\b(casualt(?:y|ies)|grieving (?:families|relatives)|fatalities|deaths?|dead|died)\b/.test(
+      text,
+    )
+      ? ["Severe coverage"]
+      : []),
+    ...(/\b(flights?|airlines?)\b/.test(text) &&
+    /flights? (?:cancel(?:led|ed|lations?)|disruptions?)|cancel(?:led|ed) flights?|flights? (?:was|were|is|are) cancel(?:led|ed)|airline disruptions?/.test(
+      text,
+    )
+      ? ["Flight disruption"]
+      : []),
     ...(/accident|plane crash|disaster/.test(text) ? ["Accident"] : []),
     ...(/armed attack|violence|shooting|killed|murder|injured|bombing/.test(
       text,
@@ -126,7 +142,9 @@ export function profile(raw: string) {
     terms,
     topics,
     cats,
-    category: safety.length ? "News" : categories[cats[0] ?? 6],
+    category: safety.some((x) => x !== "Flight disruption")
+      ? "News"
+      : categories[cats[0] ?? 6],
     topic:
       topics.length === 1
         ? campaigns[topics[0]].product
@@ -160,6 +178,7 @@ export function classify(a: Article, threshold = 0.35, now = Date.now()) {
   );
   return {
     key: a.url,
+    publisher: a.publisher,
     version: a.version,
     page: profile(
       a.title +
@@ -192,7 +211,7 @@ export const faults = [
   "Cache miss",
   "Stale content",
   "Missing section mapping",
-  "Service timeout",
+  "Section timeout",
 ];
 export const cutoff = 45;
 export function decide(
@@ -203,27 +222,36 @@ export function decide(
   fault = 0,
   bids: Bids = {},
   approved = false,
-  bound = 0.45,
   minScore = cutoff,
 ) {
   const entry = cache.get(a.url);
   const status =
-    fault === 4
-      ? "Timeout"
-      : fault === 1 || !entry
-        ? "Miss"
-        : fault === 2 ||
-            entry.version !== a.version ||
-            !Array.isArray(entry.page?.safety) ||
-            entry.model !== "rules-1" ||
-            entry.hash !== a.hash ||
-            entry.expires <= Date.now()
-          ? "Stale"
-          : "Hit";
+    fault === 1 || !entry
+      ? "Miss"
+      : fault === 2 ||
+          entry.publisher !== a.publisher ||
+          entry.key !== a.url ||
+          entry.version !== a.version ||
+          !Array.isArray(entry.page?.safety) ||
+          entry.model !== "rules-1" ||
+          entry.hash !== a.hash ||
+          !(entry.expires > Date.now())
+        ? "Stale"
+        : "Hit";
   const data = status === "Hit" ? entry : undefined;
   const page = data?.page,
-    section = a.sections[slot],
-    local = hybrid && fault !== 3 ? data?.sections[section.key] : undefined;
+    section = a.sections[slot];
+  const needsMapping = hybrid && !!data && data.variation > data.threshold;
+  const local =
+    needsMapping && fault !== 3 && fault !== 4
+      ? data?.sections[section.key]
+      : undefined;
+  const mappingFailure =
+    needsMapping && !local
+      ? fault === 4
+        ? "Section timeout"
+        : "Missing section mapping"
+      : null;
   const source = local ? "Section" : page ? "Page" : "Baseline";
   const ctx = local || page;
   const list =
@@ -259,30 +287,67 @@ export function decide(
                 ? "Restricted · attack"
                 : !c.active
                   ? "Unavailable"
-                  : !matched || score < minScore
-                    ? "Insufficient relevance"
-                    : "Eligible";
+                  : !matched
+                    ? "Missing product match" +
+                      (score < minScore ? " · below " + minScore : "")
+                    : score < minScore
+                      ? "Below minimum score of " + minScore
+                      : "Eligible";
             const bid = bids[c.id] ?? c.bid;
-            const modifier =
-              1 + Math.max(-bound, Math.min(bound, (score - 50) / 100));
-            const ctr = c.ctr * modifier;
             return {
               ...c,
               parts,
               score,
               bid,
               reason,
-              modifier,
-              expected: value(c.kind, bid, ctr),
-              predicted: ctr,
+              expected: value(c.kind, bid, c.ctr),
             };
           })
           .sort((x, y) => y.expected - x.expected)
       : [];
-  const winner = list.find((c) => c.reason === "Eligible");
+  const eligible = list.filter((c) => c.reason === "Eligible");
+  const winner = eligible[0] as (typeof list)[number] | undefined;
   const latency =
-    status === "Timeout" ? 9 : status === "Hit" ? (local ? 6 : 4) : 2;
+    mappingFailure === "Section timeout" ? 9 : page ? (local ? 6 : 4) : 2;
+  const equal =
+    winner && eligible.every((c) => c.kind === "CPC" && c.ctr === winner.ctr);
+  const tied = winner && eligible.every((c) => c.score === winner.score);
+  const reason = !page
+    ? "Page safety unverified. Withhold bids requiring verification. Refresh queued."
+    : !winner
+      ? page.safety.length
+        ? "No eligible bid after page safety and product checks."
+        : "No strong contextual match. No eligible bid."
+      : eligible.length === 1
+        ? winner.brand +
+          " is the only eligible campaign in this " +
+          (local ? "section" : "page") +
+          " pool."
+        : equal
+          ? (tied
+              ? "All " +
+                eligible.length +
+                " eligible campaigns score " +
+                winner.score +
+                ". "
+              : "") +
+            winner.brand +
+            (eligible[1].bid === winner.bid
+              ? " wins the bid tie by campaign order."
+              : " wins with the highest bid at equal CTR.")
+          : winner.brand + " leads on expected CPM.";
+  // A publisher-approved reading reminder is never a paid impression.
+  const house =
+    !winner &&
+    a.publisher === "The Endurance Journal" &&
+    !!page &&
+    !page.attack &&
+    page.safety.length === 0 &&
+    !!local &&
+    !local.safety.length &&
+    !local.topics.length;
   return {
+    house,
     data,
     slot,
     section,
@@ -295,60 +360,20 @@ export function decide(
     winner,
     latency,
     minScore,
-    delivery: winner ? "Simulated delivery" : "No fill",
+    hybrid,
+    mappingFailure,
+    delivery: winner
+      ? "Simulated delivery"
+      : house
+        ? "House message · no paid fill · ₹0"
+        : "No fill",
     fallback: !page
       ? status + " · unverified page safety"
-      : fault === 3
-        ? "Missing section mapping"
-        : !winner
-          ? "No eligible bid"
-          : null,
-    hybrid,
+      : (mappingFailure ?? (!winner ? "No eligible bid" : null)),
     reason:
-      status !== "Hit"
-        ? "Page safety unverified. Withhold bids requiring verification. No fill. " +
-          (status === "Timeout"
-            ? "Context lookup bypassed. Refresh queued."
-            : "Reclassification queued.")
-        : fault === 3
-          ? "Mapping unavailable. Using page context."
-          : !winner
-            ? "No strong contextual match. No eligible bid remains, so this simulation records no fill."
-            : page?.safety.length
-              ? "Relevant locally. Restricted by page-level safety. Only campaigns whose own policies permit this coverage can compete."
-              : page?.technique
-                ? "Attack refers to a running technique in this context. " +
-                  (approved
-                    ? "The approved exception allows Nike to compete."
-                    : "Nike remains restricted pending approval.") +
-                  " " +
-                  winner.brand +
-                  " wins on expected value " +
-                  (local
-                    ? local.topics.includes(winner.id)
-                      ? "with a local match for “" +
-                        local.terms[winner.id][0] +
-                        "”."
-                      : "among the remaining sports campaigns. No eligible product matches this section directly."
-                    : "across the page. Hybrid targeting also considers each section.")
-                : !Object.keys(data!.sections).length
-                  ? "Page context is sufficient. Additional slot profiles are unnecessary."
-                  : !local
-                    ? "One broad " +
-                      (page?.cats.includes(0) ? "sports " : "") +
-                      "profile is used across every placement. " +
-                      winner.brand +
-                      " leads on expected value."
-                    : local.topics.includes(winner.id)
-                      ? "This placement appears beside " +
-                        (local.topic === "Fitness wearables"
-                          ? "fitness watch"
-                          : local.topic.toLowerCase()) +
-                        " content. " +
-                        winner.brand +
-                        " matches the section and wins on expected value."
-                      : winner.brand +
-                        " wins on expected value despite a weaker local match.",
+      (mappingFailure
+        ? mappingFailure + ". Using verified page context. Refresh queued. "
+        : "") + reason,
   };
 }
 export type Decision = ReturnType<typeof decide>;
@@ -512,5 +537,104 @@ export function fillMessage(required: number | null, current: number) {
     " percentage points to " +
     +required.toFixed(2) +
     "% to match the control."
+  );
+}
+
+export function delta(from: number, to: number) {
+  return from > 0 ? (to / from - 1) * 100 : null;
+}
+export function percent(change: number | null) {
+  return change === null
+    ? "Change unavailable"
+    : (change < 0 ? "−" : change > 0 ? "+" : "") +
+        (change === 0 ? "0" : Math.abs(change).toFixed(2)) +
+        "%";
+}
+export function economics(pairs: { page: Decision; hybrid: Decision }[]) {
+  const average = (arm: "page" | "hybrid") =>
+    pairs.reduce((s, p) => s + (p[arm].winner?.expected ?? 0), 0) /
+    pairs.length;
+  const from = average("page"),
+    to = average("hybrid");
+  const both =
+    pairs.length > 0 && pairs.every((p) => p.page.winner && p.hybrid.winner);
+  const switches = summarize(pairs).switches;
+  const price = (n: number) => "₹" + +n.toFixed(2);
+  const subject =
+    switches === 2
+      ? "Two placements change. "
+      : switches === 1
+        ? "One placement changes. "
+        : switches + " placements change. ";
+  const movement =
+    from === to
+      ? "stays at " + price(from)
+      : (from > to ? "falls" : "rises") +
+        " from " +
+        price(from) +
+        " to " +
+        price(to);
+  const headline = both
+    ? subject +
+      (pairs.every(
+        (p) => p.page.winner?.kind === "CPC" && p.hybrid.winner?.kind === "CPC",
+      )
+        ? "At equal CTR, average"
+        : "Average") +
+      " expected CPM " +
+      movement +
+      "."
+    : "Average unavailable while placements are unfilled.";
+  return {
+    from: both ? from : null,
+    to: both ? to : null,
+    change: both ? delta(from, to) : null,
+    headline,
+  };
+}
+export function matchCTR(page: Decision, hybrid: Decision) {
+  const h = hybrid.winner;
+  return page.winner && h?.kind === "CPC" && h.bid > 0
+    ? page.winner.expected / (10 * h.bid)
+    : null;
+}
+
+export function stressFill(
+  control: number[],
+  treatment: number[],
+  missFill: number,
+) {
+  const hit = control[5] / 100,
+    next = treatment[5] / 100;
+  const conditional = (control[0] - (1 - hit) * missFill) / hit;
+  return hit > 0 && conditional >= 0 && conditional <= 100
+    ? next * conditional + (1 - next) * missFill
+    : null;
+}
+export function deliveryNote(
+  n: number,
+  control: number[],
+  treatment: number[],
+) {
+  const { a, b, floor, lift, decision } = experiment(n, control, treatment);
+  if (
+    !n ||
+    treatment[0] >= floor ||
+    !decision.startsWith("Hold") ||
+    lift === null
+  )
+    return "";
+  const count = (v: number) =>
+    v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  return (
+    "RPM " +
+    percent(lift) +
+    ". Hold expansion. At " +
+    (n >= 100000 ? count(n / 100000) + " lakh" : count(n)) +
+    " requests, " +
+    count(a.impressions - b.impressions) +
+    " fewer paid impressions exceed the proposed " +
+    count((n * (control[0] - floor)) / 100) +
+    " limit. Check which publishers lost fill."
   );
 }

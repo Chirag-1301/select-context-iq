@@ -1655,3 +1655,68 @@ input[type="range"] {
     display: none;
   }
 }
+.average h3 {
+  margin: 5px 0;
+  color: var(--p);
+}
+.buyer h2 {
+  margin: 7px 0;
+}
+.buyer select {
+  width: 100%;
+}
+.buyer .duo {
+  align-items: start;
+}
+.buyer p,
+.pricing p,
+.previewResult p {
+  margin-top: 6px;
+}
+.buyer pre {
+  max-height: 440px;
+}
+form input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--p);
+}
+.paragraph h3,
+.paragraph p,
+.journal h2,
+.previewResult,
+.scoring,
+.cachePanel {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 710px) {
+  .pricing,
+  .buyer,
+  .cachePanel {
+    overflow-wrap: anywhere;
+  }
+  .scoring.illuminated h3 {
+    font-size: 17px;
+  }
+  .scoring.illuminated p {
+    font-size: 13px;
+  }
+  .average h3 {
+    font-size: 18px;
+  }
+}
+@media (min-width: 850px) {
+  .duo {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .scoring .candidates {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .scoring .candidates .note {
+    padding: 12px;
+  }
+}

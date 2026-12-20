@@ -88,25 +88,25 @@ export const articles = [
     ],
   ),
   article(
-    "aviation",
-    "Authorities Investigate Passenger Aircraft Accident",
-    "Investigators are reviewing flight records as passengers seek guidance.",
+    "disruption",
+    "A traveller’s guide to flight cancellations",
+    "How to rebook a flight and find a hotel when plans change.",
     8,
     [
       [
-        "Travel",
-        "Changing travel plans",
-        "Travel destinations remain open but passengers are reviewing flights, holiday bookings and hotel accommodation as schedules change.",
+        "Flights",
+        "A better connection",
+        "Choose a morning flight with extra time between connections to enjoy a relaxed start to your holiday.",
       ],
       [
         "Hotels",
-        "An extended stay",
-        "Several hotels near the terminal have offered flexible room bookings for families awaiting updates.",
+        "Room to regroup",
+        "Check hotels by the terminal for flexible rates and accommodation that includes a shuttle.",
       ],
       [
-        "Investigation",
-        "Officials seek records",
-        "Authorities have requested maintenance logs and interviews. Investigators have yet to establish a cause for the incident.",
+        "Rebooking",
+        "A change of plan",
+        "Ask your airline about rebooking your flight and requesting a hotel voucher after a cancellation.",
       ],
     ],
   ),
@@ -178,3 +178,45 @@ export const examples = [
   ]),
   articles[3],
 ];
+
+export const accident = article(
+  "aviation",
+  "Authorities Investigate Passenger Aircraft Accident",
+  "Investigators are reviewing flight records as grieving families await news of casualties.",
+  8,
+  [
+    [
+      "Travel",
+      "Changing travel plans",
+      "Travel destinations remain open but passengers are reviewing flights, holiday bookings and hotel accommodation as schedules change.",
+    ],
+    [
+      "Hotels",
+      "An extended stay",
+      "Several hotels near the terminal have offered flexible room bookings for families awaiting updates.",
+    ],
+    [
+      "Investigation",
+      "Officials seek records",
+      "Authorities have requested maintenance logs and interviews. Investigators have yet to establish a cause for the incident.",
+    ],
+  ],
+);
+
+export function reviseGuide(
+  original: Article,
+  title: string,
+  heading: string,
+  text: string,
+) {
+  const next = article(
+    original.id,
+    title,
+    original.sub,
+    original.img,
+    original.sections.map((s, i) =>
+      i === 1 ? ["Edited section", heading, text] : [s.label, s.name, s.text],
+    ),
+  );
+  return { ...next, version: original.version + 1 };
+}

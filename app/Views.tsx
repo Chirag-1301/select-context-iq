@@ -1,3 +1,5 @@
+import Buyer from "./Buyer";
+import { stressFill, deliveryNote } from "../engine";
 import { flushSync } from "react-dom";
 import { useState, useEffect } from "react";
 import {
@@ -40,7 +42,7 @@ const pipeline = [
     "Keep mappings stable across layout changes.",
   ],
   [
-    "Semantic classification",
+    "Rule-based demo",
     "Match topic phrases and compare section vectors.",
     "Save extra signals only for distinct contexts.",
   ],
@@ -174,7 +176,7 @@ export function Flow() {
       <Hero
         title="Integration"
         accent="details"
-        desc="Classify content in advance. Retrieve signals when an ad request arrives."
+        desc="Rule-based demo · Classify content in advance. Retrieve signals when an ad request arrives."
       />
       <div className="row between flex-wrap">
         <Picker />
@@ -184,6 +186,7 @@ export function Flow() {
           action={(i) => set({ hybrid: !!i })}
         />
       </div>
+      <Buyer />{" "}
       <Tabs
         names={["Data Pipeline", "Ad Server Integration", "Targeting Logic"]}
         index={tab}
@@ -198,7 +201,7 @@ export function Flow() {
           <>
             <p>
               {tab
-                ? "Miss or timeout → existing safety checks → baseline auction."
+                ? "Section miss or timeout → verified page demand and refresh. Unknown safety → withhold bids that require verification."
                 : "Asynchronous processing keeps expensive inference out of the auction. One topic needs only one profile. Mixed pages can add section signals."}
             </p>
             <div className={tab ? "path" : "path six"}>
@@ -311,7 +314,9 @@ export function Flow() {
 }
 function fmt(n: number, unit = "") {
   const decimals =
-    unit === "%" || unit === " pp" || (unit === "₹" && !Number.isInteger(n))
+    unit === "%" ||
+    unit === " pp" ||
+    (unit === "₹" && !Number.isInteger(+n.toFixed(2)))
       ? 2
       : 0;
   return (
@@ -355,7 +360,6 @@ function NumberField({
           }
         }}
       />
-      {raw !== null && <span>{fmt(value, unit)}</span>}
     </label>
   );
 }
@@ -404,13 +408,14 @@ const hints = [
 const signed = (n: number, unit: string) =>
   (n > 0 ? "+" : n < 0 ? "−" : "") + fmt(Math.abs(n), unit);
 export function Performance() {
-  const { configure, index, n, values, tour } = useStore();
+  const { configure, index, n, values, tour, missFill } = useStore();
   const I = (index: number) => set({ index }),
     N = (n: number) => set({ n }),
     V = (values: number[][]) => set({ values });
   const [control, treatment] = values;
   const { a, b, breakEven, floor, extra, added, decision, change, lift } =
     experiment(n, control, treatment);
+  const stress = stressFill(control, treatment, missFill);
   const rows = [a, b].map((m, i) => ({
     name: i ? "Hybrid" : "Page-level",
     ...m,
@@ -453,14 +458,19 @@ export function Performance() {
       <Hero
         title="Performance"
         accent="& experimentation"
-        desc="Illustrative simulation · Synthetic publisher economics, independent of the three example auctions."
+        desc="Independent sensitivity analysis · The analyst supplies publisher eCPM. Illustrative upside assumes a 10% increase, independent of the three example auctions."
       />
       <Tabs
-        names={["Base case", "Low fill", "Safety or latency deterioration"]}
+        names={[
+          "Illustrative upside",
+          "Low fill",
+          "Safety or latency deterioration",
+          "Neutral",
+        ]}
         index={index}
         action={(i) => {
           I(i);
-          V([scenariosRPM[0], scenariosRPM[i + 1]]);
+          V([scenariosRPM[0], i === 3 ? scenariosRPM[0] : scenariosRPM[i + 1]]);
         }}
       />
       <div className="card mb-5">
@@ -506,7 +516,35 @@ export function Performance() {
               </div>
             </div>
           ))}
+          <Fold title="Stress test · Cache failures">
+            <NumberField
+              title="Paid fill on misses"
+              unit="%"
+              value={missFill}
+              change={(missFill) => set({ missFill })}
+            />
+            <p>
+              Total paid fill = hit rate × paid fill on hits + miss rate × paid
+              fill on misses. Hold the inferred control hit-conditional fill
+              fixed and change the hit rate from {fmt(control[5], "%")} to{" "}
+              {fmt(treatment[5], "%")}.
+            </p>
+            <b>
+              {stress === null
+                ? "Unavailable for these assumptions"
+                : fmt(stress, "%") + " total paid fill"}
+            </b>
+            <p>
+              Verified page fallback can preserve paid demand on misses. This
+              diagnostic does not change the overall paid fill used in revenue.
+            </p>
+          </Fold>
         </Fold>
+        <p>
+          Fill already includes failures. Request RPM = publisher revenue ÷ all
+          assigned eligible requests × 1,000. Synthetic P99 and costs are
+          assumptions.
+        </p>
         <p>
           Count every eligible request in its assigned group, including
           fallbacks and unfilled slots. CTR is a diagnostic. Fill and publisher
@@ -558,6 +596,7 @@ export function Performance() {
           <div className="note">
             <small>Rollout decision</small>
             <h3>{decision}</h3>
+            <p>{deliveryNote(n, control, treatment)}</p>
             <p>
               Added P99 {signed(added, " ms")} · Fill change{" "}
               {signed(treatment[0] - control[0], " pp")} · {treatment[3]}{" "}
@@ -573,7 +612,9 @@ export function Performance() {
           <h3>Outcomes by group</h3>
           {table([10, 0, 2, 1, 7, 9])}
           <div className="note">
-            <small>Hybrid fill thresholds</small>
+            <small>
+              Hybrid fill thresholds at {fmt(treatment[2], "₹")} publisher eCPM
+            </small>
             <h3>
               {breakEven === null
                 ? "Break-even unavailable"
@@ -582,7 +623,8 @@ export function Performance() {
             <p>{fillMessage(breakEven, treatment[0])}</p>
             <p>
               <b>Pilot minimum {fmt(floor, "%")}</b> · At most one percentage
-              point below control.
+              point below control. Proposed delivery safeguard, subject to
+              publisher agreement.
             </p>
           </div>
           <label>
@@ -602,7 +644,21 @@ export function Performance() {
         </div>
       </div>
       <div className="card mt-5">
-        <h3>Media.net economics per 1,000 eligible requests</h3>
+        <h3>Platform economics per 1,000 eligible requests</h3>
+        <p>
+          Incremental contribution = change in retained platform income after
+          publisher payouts − incremental processing and other variable costs.
+          No new fee is assumed. Platform income is unknown.
+        </p>
+        <p>
+          {fmt((Math.abs(extra) * n) / 1000, "₹")}{" "}
+          {extra < 0
+            ? "saved"
+            : extra === 0
+              ? "change in processing costs"
+              : "of additional processing cost"}{" "}
+          per {n >= 1e5 ? fmt(n / 1e5) + " lakh" : fmt(n)} requests.
+        </p>
         <p>
           Processing costs {fmt(control[6], "₹")} → {fmt(treatment[6], "₹")} (
           {signed(extra, "₹")}). For a positive contribution change, incremental

@@ -1,3 +1,4 @@
+import type { BuyerEvent } from "../buyer";
 import { create } from "zustand";
 import { articles, Article } from "../data";
 import { decide, classify, Bids, scenariosRPM } from "../engine";
@@ -5,6 +6,11 @@ function initial() {
   return {
     revision: 0,
     configure: false,
+    buyerMode: 0,
+    dealPrice: 105,
+    events: [] as BuyerEvent[],
+    missFill: 0,
+    guide: articles[0],
     index: 0,
     n: 1e6,
     values: scenariosRPM.slice(0, 2),
@@ -22,6 +28,8 @@ function initial() {
       winner?: string;
       score?: number;
       bid: string;
+      expected?: number;
+      ctr?: number;
       fallback: string | null;
       latency: number;
       delivery: string;
@@ -33,7 +41,7 @@ function initial() {
       articles.filter((_, i) => i !== 3).map((a) => [a.url, classify(a)]),
     ),
     tour: -1,
-    auto: false,
+
     ready: false,
     tab: 0,
     phase: -1,
@@ -42,6 +50,8 @@ function initial() {
 export const useStore = create(initial);
 export const set = useStore.setState;
 export function choose(a: Article) {
+  if (a === articles[0] && useStore.getState().tour < 0)
+    a = useStore.getState().guide;
   const cache = new Map(useStore.getState().cache);
   if (a.id === "news") cache.delete(a.url);
   else cache.set(a.url, classify(a));
@@ -50,7 +60,7 @@ export function choose(a: Article) {
     a,
     slot: ["marathon", "uphill"].includes(a.id) ? 1 : 0,
     approved: false,
-    auto: false,
+
     fault: 0,
     cache,
     ready: false,
@@ -60,14 +70,25 @@ export function choose(a: Article) {
 let edited: ReturnType<typeof initial> | undefined, recovered: typeof edited;
 let previous: ReturnType<typeof initial> | undefined;
 export function reset() {
-  previous = undefined;
+  previous = edited = recovered = undefined;
   set({ ...initial(), revision: useStore.getState().revision + 1 });
+}
+const launched = new WeakSet<Document>();
+export function autoTour(doc: Document) {
+  if (launched.has(doc)) return;
+  launched.add(doc);
+  startTour();
 }
 export function startTour() {
   if (useStore.getState().tour >= 0) return;
   edited = recovered = undefined;
   previous = useStore.getState();
-  set({ ...initial(), tour: 0, revision: previous.revision + 1 });
+  set({
+    ...initial(),
+    bids: previous.bids,
+    tour: 0,
+    revision: previous.revision + 1,
+  });
 }
 export function endTour() {
   edited = recovered = undefined;
@@ -79,7 +100,7 @@ export function simulate(fault: number) {
   const { a, cache: old, approved } = useStore.getState(),
     cache = new Map(old);
   if (fault === 1) cache.delete(a.url);
-  else
+  else if (fault === 0 || fault === 2)
     cache.set(
       a.url,
       classify(a, 0.35, fault === 2 ? Date.now() - 4000000 : Date.now()),
@@ -119,7 +140,7 @@ function snapshot(
     slot: d.section.key,
     version: s.a.version,
     strategy: assignment ? "Hybrid" : "Page-level",
-    cache: d.status,
+    cache: d.mappingFailure ?? d.status,
     safety: !d.page
       ? "Unknown · verification required"
       : d.list.some((c) => c.reason.startsWith("Excluded"))
@@ -127,6 +148,8 @@ function snapshot(
         : "Page checked",
     winner: w?.brand,
     score: w?.score,
+    expected: w?.expected,
+    ctr: w?.kind === "CPC" ? w.ctr : undefined,
     bid: w ? "₹" + w.bid + " " + w.kind : "—",
     fallback: d.fallback,
     latency: d.latency,
@@ -137,6 +160,7 @@ export function logPair() {
   const s = useStore.getState();
   const n = s.logs.length;
   set({
+    ready: false,
     logs: [...s.logs, snapshot(s, false, n + 1), snapshot(s, true, n + 2)],
   });
 }
@@ -162,7 +186,7 @@ export function classifyCurrent() {
   });
 }
 export function nextRequest() {
-  set({ ready: false, fault: 0 });
+  set({ ready: false });
   logPair();
 }
 export function recover() {
@@ -176,7 +200,7 @@ export function recover() {
 export function visit(tour: number) {
   if (!previous) return;
   if (tour < 4) {
-    set({ ...initial(), tour, tab: tour === 3 ? 1 : 0 });
+    set({ ...initial(), bids: previous.bids, tour, tab: tour === 3 ? 1 : 0 });
     if (tour === 2) choose(articles[2]);
   } else if (tour <= 5) {
     if (!edited) {

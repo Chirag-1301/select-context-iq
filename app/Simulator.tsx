@@ -13,7 +13,15 @@ import {
   Layers,
 } from "lucide-react";
 import { articles, scenarios } from "../data";
-import { Decision, summarize } from "../engine";
+import Editor from "./Editor";
+import {
+  Decision,
+  summarize,
+  delta,
+  percent,
+  economics,
+  matchCTR,
+} from "../engine";
 import { set, useDecision, choose } from "./store";
 import { AuctionLog, Auction, Cache, Fold, Modal, Request } from "./controls";
 import { Hero } from "./App";
@@ -122,7 +130,7 @@ function Metrics({ pair }: { pair: Pair }) {
     d.winner ? "Passed" : d.page ? "No winner" : "Unverified",
     d.winner ? d.winner.score + "/100" : "—",
     d.winner ? "₹" + d.winner.expected.toFixed(2) : "—",
-    d.status,
+    d.mappingFailure ?? d.status,
     d.latency + " ms",
   ];
   const a = values(pair.page),
@@ -190,8 +198,8 @@ function Metrics({ pair }: { pair: Pair }) {
             </tbody>
           </table>
           <p>
-            Simulated values. Section fit scores both ads against the same
-            paragraph after the auction.
+            Rule-based demo · Simulated values. Section fit scores both ads
+            against the same paragraph after the auction.
           </p>
         </div>
       )}
@@ -203,31 +211,8 @@ function Explanation({ pair, inspect }: { pair: Pair; inspect: () => void }) {
   const a = page.winner,
     b = hybrid.winner;
   const same = a?.id === b?.id;
-  const term = b && hybrid.local?.terms[b.id]?.[0];
-  const why = !page.page
-    ? page.reason
-    : !b
-      ? hybrid.list.some((c) => c.reason.includes("attack"))
-        ? "Nike is restricted by “attack”. No other eligible campaign matches this paragraph."
-        : hybrid.reason
-      : !hybrid.local
-        ? hybrid.reason
-        : page.page.safety.length
-          ? hybrid.reason
-          : same
-            ? "The page favours " +
-              b.brand +
-              ". This section also matches its " +
-              b.product.toLowerCase() +
-              " campaign."
-            : (a ? a.brand + " wins on the full page. " : "") +
-              "Here, “" +
-              (term === "gps" ? "GPS" : term || hybrid.local.topic) +
-              "” matches " +
-              b.brand +
-              "’s " +
-              b.product.toLowerCase() +
-              " campaign.";
+  const why =
+    hybrid.local && a ? page.reason + " " + hybrid.reason : hybrid.reason;
   const scored = hybrid.local && !!(a || b);
   return (
     <div className="why">
@@ -245,7 +230,7 @@ function Explanation({ pair, inspect }: { pair: Pair; inspect: () => void }) {
           <b>{scored ? "Section fit" : "Auction score"}</b>
           <span>
             {!b
-              ? "Fallback"
+              ? "No paid fill"
               : better
                 ? "Better match"
                 : same
@@ -268,13 +253,7 @@ function Explanation({ pair, inspect }: { pair: Pair; inspect: () => void }) {
           <span>Expected CPM</span>
           <b>
             ₹{a.expected.toFixed(2)} → ₹{b.expected.toFixed(2)}
-            {a.expected > 0 && a.id !== b.id && (
-              <>
-                {" "}
-                ({b.expected > a.expected ? "+" : ""}
-                {((b.expected / a.expected - 1) * 100).toFixed(1)}%)
-              </>
-            )}
+            {" (" + percent(delta(a.expected, b.expected)) + ")"}
           </b>
         </div>
       )}
@@ -317,36 +296,92 @@ function Passage({
         </div>
       </div>
       <div className="banner">
-        <div className="adlabel">ADVERTISEMENT · SIMULATED</div>
-        <Creative c={d.winner} preview={preview} />
+        {d.house ? (
+          <>
+            <div className="adlabel">
+              APPROVED HOUSE MESSAGE · NO PAID FILL · ₹0
+            </div>
+            <div className="ad fallback">
+              Reading tip · Bookmark this guide for later.
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="adlabel">ADVERTISEMENT · SIMULATED</div>
+            <Creative c={d.winner} preview={preview} />
+          </>
+        )}
       </div>
     </div>
   );
 }
 function Details({ pair }: { pair: Pair }) {
   const { page, hybrid } = pair;
+  const threshold = matchCTR(page, hybrid);
   return (
     <>
       <div className="scoring">
-        <small>Decision details · {hybrid.section.name}</small>
+        <small>
+          Decision details · Rule-based demo · {hybrid.section.name}
+        </small>
         <h3>Product 40 · Topic 30 · Intent 20 · Page 10</h3>
         <p>
           Enforce page safety first. Product match required · Minimum score{" "}
           {page.minScore}/100. Rank eligible bids by expected CPM.
         </p>
-        {hybrid.list.map((c) => (
-          <div key={c.id} className="note">
-            <b>
-              {c.brand} · ₹{c.bid} {c.kind} · {c.score}/100
-            </b>
-            <p>{c.reason}</p>
-          </div>
-        ))}
+        <div className="candidates">
+          {hybrid.list.map((c) => (
+            <div key={c.id} className="note">
+              <b>
+                {c.brand} · ₹{c.bid} {c.kind} · {c.score}/100
+              </b>
+              <p>{c.reason}</p>
+            </div>
+          ))}
+        </div>
         <p>
-          Illustrative CTR adjustment · 1% relative per point from 50, capped at
-          ±45%. Section fit is separate from the page auction score.
+          Illustrative bid comparison · Fixed CTR for each CPC bid across both
+          strategies. Scores govern eligibility only.
         </p>
       </div>
+      {page.winner && hybrid.winner && (
+        <div className="note pricing">
+          <b>
+            Slot expected CPM · ₹{page.winner.expected.toFixed(2)} → ₹
+            {hybrid.winner.expected.toFixed(2)} (
+            {percent(delta(page.winner.expected, hybrid.winner.expected))})
+          </b>
+          <p>
+            {page.reason} {hybrid.reason}
+          </p>
+          {hybrid.section.key === "marathon-1" &&
+            hybrid.local &&
+            hybrid.winner.id === 1 && (
+              <>
+                <p>
+                  {threshold === null
+                    ? "A zero CPC has no finite positive break-even CTR."
+                    : "At ₹" +
+                      hybrid.winner.bid +
+                      " CPC, Garmin needs " +
+                      threshold.toFixed(3) +
+                      "% CTR to match " +
+                      page.winner.brand +
+                      " at ₹" +
+                      page.winner.bid +
+                      " and " +
+                      (page.winner.ctr * 100).toFixed(2) +
+                      "% CTR."}
+                </p>
+                <p>
+                  A closer match can earn less at equal CTR. In Buyer view, a
+                  GPS deal limits access to the curated opportunity. Ordinary
+                  bids can still compete separately.
+                </p>
+              </>
+            )}
+        </div>
+      )}
       <div className="duo">
         {[page, hybrid].map((d) => (
           <div key={d.source + String(d.hybrid)} className="note">
@@ -360,7 +395,7 @@ function Details({ pair }: { pair: Pair }) {
                 Auction score {d.winner.score}/100 · ₹{d.winner.bid}{" "}
                 {d.winner.kind}{" "}
                 {d.winner.kind === "CPC" && (
-                  <>· {(d.winner.predicted * 100).toFixed(3)}% adjusted CTR</>
+                  <>· {(d.winner.ctr * 100).toFixed(2)}% assumed CTR</>
                 )}{" "}
                 · ₹{d.winner.expected.toFixed(2)} expected CPM
               </p>
@@ -426,13 +461,14 @@ function Details({ pair }: { pair: Pair }) {
   );
 }
 export default function Simulator() {
-  const { a, slot, get, tour, revision } = useDecision();
+  const { a, slot, get, tour, revision, ready } = useDecision();
   const [ad, A] = useState<Winner>();
   const pairs = a.sections.map((_, i) =>
     comparison(get(i, false), get(i, true)),
   );
   const { switches, lost, gained, pageFilled, hybridFilled } = summarize(pairs);
   const { page } = pairs[slot];
+  const stats = economics(pairs);
   const [detail, inspect] = useState<number | null>(null);
   useEffect(() => {
     A(undefined);
@@ -444,7 +480,7 @@ export default function Simulator() {
       <Hero
         title="One page."
         accent="Multiple contexts."
-        desc="Discover how understanding the content around each ad placement can improve advertising relevance."
+        desc="Rule-based demo · Compare nearby context with page-level targeting at fixed CTR."
       ></Hero>
       <div className="choices row">
         {scenarios.slice(0, 3).map((n, i) => {
@@ -460,6 +496,7 @@ export default function Simulator() {
             </button>
           );
         })}
+        {a.id === "marathon" && <Editor />}
         <span className="disclosure">
           Independent prototype · Simulated data
         </span>
@@ -485,10 +522,31 @@ export default function Simulator() {
           </p>
         </div>
         <span className="meta">
-          Simulated auction values · Publisher revenue depends on fill and
-          publisher eCPM.
+          Rule-based demo · Publisher revenue depends on fill and publisher
+          eCPM.
         </span>
       </div>
+      {ready && (
+        <p className="note">
+          Preview · Reclassified v{a.version}. Run the next ad request to log
+          this result.
+        </p>
+      )}
+      {a.id === "marathon" && (
+        <div className="note average">
+          <small>
+            Synthetic · Illustrative bid comparison · Three equally weighted
+            slots
+          </small>
+          <h3>
+            {stats.headline} {stats.change !== null && percent(stats.change)}
+          </h3>
+          <p>
+            Assumed CTR 0.50% · Expected CPM = CPC × CTR × 1,000. Each slot has
+            its own baseline. Publisher outcomes are modelled separately.
+          </p>
+        </div>
+      )}
       <div className="journal">
         <div>
           <div className="mast row">
@@ -507,8 +565,13 @@ export default function Simulator() {
         <p className="note safetyBlock">
           <b>{a.title}</b>
           <br />
-          Blocked as intended. Page safety overrides local relevance.{" "}
-          {objections.map((c) => c.brand + " · " + c.reason).join(", ")}
+          {page.page?.safety.includes("Flight disruption")
+            ? "Aero North excludes flight disruptions across the page, even beside “" +
+              a.sections[0].name +
+              "”. Other campaigns must pass their own checks. "
+            : "Page safety overrides local relevance. "}
+          {!page.page?.safety.includes("Flight disruption") &&
+            objections.map((c) => c.brand + " · " + c.reason).join(", ")}
         </p>
       )}
       <div className="spread">
