@@ -63,10 +63,10 @@ export default function Tour({ step, route }: { step: number; route: string }) {
       base.rpm.toFixed(2) +
       " to ₹" +
       b.rpm.toFixed(2) +
-      ". That is enough to test the idea, not to pay for the product.",
-    "With no extra conversions, Garmin cannot afford the floor. The open bid serves and request RPM stays at ₹" +
+      ". That covers the running cost by a small margin. It does not pay for an automated build.",
+    "With no extra conversions, Garmin cannot afford the floor. The open bid serves, request RPM stays at ₹" +
       b.rpm.toFixed(2) +
-      ".",
+      " and Media.net is out only its lookup and label costs.",
   ];
   function finish(destination?: string) {
     endTour();

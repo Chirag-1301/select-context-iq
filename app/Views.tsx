@@ -475,7 +475,7 @@ export function Performance() {
       <Hero
         title="Performance"
         accent="& experimentation"
-        desc="What one deal is worth across a whole guide, and what the pilot must prove."
+        desc="What one deal is worth, what must be true before any spend, and the most Media.net can lose."
       />
       <PilotModel />
       <Tabs

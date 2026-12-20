@@ -312,7 +312,8 @@ const { chromium } = require("playwright"),
     await p.getByText(/₹99 → ₹99$/).waitFor({ timeout: 30000 });
     await click("Reset demo");
     await click("Performance");
-    await p.getByText(/Test only. This does not/).waitFor({ timeout: 30000 });
+    await p.getByText(/so it makes ₹17/).waitFor({ timeout: 30000 });
+    await p.getByText("Most Media.net can lose", { exact: true }).waitFor();
     await shot("performance");
     await click("Three deals at ₹300 CPM");
     await p.getByText(/₹270 → ₹273.05/).waitFor();

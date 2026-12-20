@@ -1,5 +1,6 @@
 import {
   approvalCost,
+  costCap,
   passRate,
   pilot,
   pilotCases,
@@ -21,7 +22,8 @@ const inputs: [keyof Pilot, string, number, number, number, string][] = [
   ["recovery", "Recovery sections", 0, 40, 1, "%"],
   ["bids", "Matched requests with a deal bid", 0, 100, 1, "%"],
   ["rate", "Media.net rate on media spend", 5, 30, 1, "%"],
-  ["lookup", "Lookup cost per 10 lakh requests", 0, 400, 10, "₹"],
+  ["lookup", "Cost of 10 lakh lookups", 0, 400, 10, "₹"],
+  ["slots", "Slots served per lookup", 1, 6, 1, ""],
   ["perApproval", "Lakh requests served per label approval", 0.5, 20, 0.5, ""],
   ["cpm", "Open CPM in the category", 50, 500, 10, "₹"],
 ];
@@ -43,10 +45,14 @@ export function PilotModel() {
             " on lookups and label approval, so it " +
             (m.net < 0 ? "loses " : "makes ") +
             rupees(Math.abs(m.net)) +
-            ". Break-even needs an open CPM of about " +
-            rupees(m.breakEvenCPM ?? 0) +
-            "."
-          : "No buyer accepts a deal at this uplift and floor, so nobody gains."}
+            ". Break-even needs " +
+            (m.needed ?? 0).toFixed(1) +
+            "% more revenue on deal spend. These floors add " +
+            ((m.gain / m.spend) * 100).toFixed(1) +
+            "%."
+          : "No buyer accepts a deal at this uplift and floor. Media.net still spends " +
+            rupees(m.cost) +
+            " on lookups and label approval, so it loses that amount."}
       </p>
       <div className="row flex-wrap my-3">
         {Object.entries(pilotCases).map(([name, c]) => (
@@ -82,9 +88,9 @@ export function PilotModel() {
         Section shares come from the guide audit below. The rest are
         assumptions. Shoes are left out because Nike already wins those slots.
         Watches use a ₹{market.deals[1].floor} floor. Hydration and recovery use
-        ₹{market.deals[2].floor}. Approval costs ₹{approvalCost} per guide.
-        Higher CPMs assume the same percentage gain, and ₹300 is an example, not
-        a quote.
+        ₹{market.deals[2].floor}. Approval costs ₹{approvalCost} per guide and
+        only busy guides are reviewed. Higher CPMs assume the same percentage
+        gain, and ₹300 is an example, not a quote.
       </p>
     </div>
   );
@@ -109,24 +115,129 @@ export const labelCheck = {
   found: check.filter((c) => c.found).length,
 };
 const proofClicks = Math.ceil(sampleProof(118 / 105 - 1) / 100) * 400;
-export const testBudget: [string, number, string][] = [
+const review = 200 * approvalCost;
+export const testBudget: [string, number, string, string][] = [
   [
     "Media",
     ((proofClicks / 0.005) * 110) / 1000,
     about(proofClicks, 100) + " clicks at 0.50% CTR and ₹110 CPM",
+    "Buyer",
   ],
-  ["Engineering", 300000, "4 person-weeks at ₹75,000"],
-  ["Tracking and analysis", 75000, "1 person-week"],
-  ["Label review", 200 * approvalCost, "200 guides at ₹25"],
+  ["Label review", review, "200 guides at ₹25", "Media.net"],
+  [
+    "Set-up and tracking by hand",
+    costCap - review,
+    "Assumed, to be confirmed with Media.net",
+    "Media.net",
+  ],
 ];
+// What users say in public. These are not interviews.
+const voices = [
+  [
+    "Publisher",
+    "Cannot see why a multi-seller deal sends budget her way.",
+    "Linda Chen, Chegg · AdExchanger, 2025",
+    "https://www.adexchanger.com/programmatic/publishers-dont-fear-curation-fees-theyre-just-the-same-old-ad-tech-tax/",
+  ],
+  [
+    "Publisher",
+    "Most publishers he has talked to see no lift from curation.",
+    "Ryan Pauley, Vox Media · AdExchanger, 2025",
+    "https://www.adexchanger.com/publishers/publishers-fear-they-missed-their-chance-to-cash-in-on-curation/",
+  ],
+  [
+    "Curator",
+    "Curated deals take a lot of time to set up.",
+    "TeqBlaze, a curation vendor, 2026",
+    "https://teqblaze.com/blog/traffic-curation-qa-part-3",
+  ],
+  [
+    "Buyer",
+    "81% name deals that miss performance expectations as a top challenge.",
+    "TripleLift survey of 223 US and UK advertisers, 2026",
+    "https://triplelift.com/press/triplelift-finds-99-of-buyers-consider-deal-curation-important-to-media-strategy/",
+  ],
+];
+const gates = [
+  [
+    "A buyer commits ₹1.85 lakh in writing",
+    "1 buyer",
+    "Without it, nothing is labelled.",
+  ],
+  [
+    "Curators and buyers name the problem unprompted",
+    "2 of 5",
+    "None of 5 ends the project.",
+  ],
+  [
+    "Publishers would allow section labels",
+    "2 of 3",
+    "None of 3 ends the project.",
+  ],
+  [
+    "A different advertiser suits the section than the page",
+    "20% of sections",
+    "Below 15%, page-level targeting is enough.",
+  ],
+];
+export function Gates() {
+  return (
+    <div className="card mt-5">
+      <small>No users interviewed yet</small>
+      <h3>What must be true before Media.net spends anything</h3>
+      <div style={{ overflowX: "auto" }}>
+        <table>
+          <thead>
+            <tr>
+              <th>Check</th>
+              <th>Pass mark</th>
+              <th>If it fails</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {gates.map(([a, b, c]) => (
+              <tr key={a}>
+                <td>{a}</td>
+                <td>
+                  <b>{b}</b>
+                </td>
+                <td>{c}</td>
+                <td>Not run</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <h3 className="mt-5">What users already say in public</h3>
+      <div className="duo">
+        {voices.map(([who, what, source, url]) => (
+          <div className="note" key={source}>
+            <b>{who}</b>
+            <p>{what}</p>
+            <a className="link" href={url} rel="noreferrer">
+              {source}
+            </a>
+          </div>
+        ))}
+      </div>
+      <p>
+        These are published comments about curation in general, not interviews.
+        None of them asks for section-level deals.
+      </p>
+    </div>
+  );
+}
 export default function Evidence() {
   const s = auditSummary();
+  const lean = pilot(pilotCases["One deal"]);
   const mark = 118 / 105 - 1,
     clicks = Math.ceil(sampleProof(mark) / 100) * 100;
   const chance = (u: number) =>
     Math.round(passRate(u, clicks, mark) * 100) + "%";
   return (
     <>
+      <Gates />
       <div className="card mt-5">
         <h3>What the pilot must prove, in order</h3>
         <div className="compare">
@@ -150,7 +261,8 @@ export default function Evidence() {
           <div className="note">
             <b>3. Do revenue and sales hold?</b>
             <p>
-              Run the deal and compare watch slots with and without it. About{" "}
+              This step needs a new approval. Switch the deal on for half of the
+              sessions and compare. About{" "}
               {about(sampleRPM((0.6 * 8) / 110), 1000)} matched requests per
               group detect the expected 4.4% lift. Garmin tracks its real cost
               per sale and can leave at any time.
@@ -159,46 +271,49 @@ export default function Evidence() {
         </div>
         <p>
           Test 1 measures engaged visits, assumed at 40% of clicks, because
-          sales are too rare to measure cheaply. It is a stand-in, so test 3
-          must confirm sales. Test 3 uses 80% power, 5% significance, 90% fill,
-          CPM that varies by twice its average, and 1.5 times the sample for
-          repeat visits.
+          sales are too rare to measure cheaply. It is a stand-in, and
+          confirming sales needs a longer run. Test 3 uses 80% power, 5%
+          significance, 90% fill, CPM that varies by twice its average, and 1.5
+          times the sample for repeat visits.
         </p>
         <h3 className="mt-5">What the test costs</h3>
         <table>
           <tbody>
-            {testBudget.map(([a, b, c]) => (
+            {testBudget.map(([a, b, c, who]) => (
               <tr key={a}>
                 <td>{a}</td>
                 <td>{c}</td>
+                <td>{who} pays</td>
                 <td>
-                  <b>₹{(b / 1e5).toFixed(2)} lakh</b>
+                  <b>{rupees(b)}</b>
                 </td>
               </tr>
             ))}
             <tr>
               <td>
-                <b>Total</b>
+                <b>Most Media.net can lose</b>
               </td>
-              <td>Staff time and rates are assumed</td>
+              <td>If the test adds nothing</td>
+              <td />
               <td>
-                <b>
-                  ₹{(testBudget.reduce((s, x) => s + x[1], 0) / 1e5).toFixed(2)}{" "}
-                  lakh
-                </b>
+                <b>{rupees(costCap)}</b>
               </td>
             </tr>
           </tbody>
         </table>
+        <p>
+          One agency can commit the media for both ads in the test. An automated
+          version is not part of this budget and needs its own approval.
+        </p>
         <Fold title="How we decide">
           <p>
-            Stop if Garmin’s uplift is below 12.4%. Expand only if revenue per
-            request rises, Garmin’s cost per sale holds, and the next category’s
-            open CPM clears the break-even shown above, recalculated with
-            measured costs. Hold if the result is unclear or fill drops more
-            than half a percentage point. Roll back for a safety breach,
-            sustained added P99 latency of 10 ms or more, or a cost per sale
-            more than 5% above target.
+            Stop if no buyer commits, Garmin’s uplift is below 12.4%, extra
+            revenue is below {lean.needed!.toFixed(1)}% of deal spend, or there
+            is a safety breach. Expand only if extra revenue clears that mark,
+            Garmin’s cost per sale stays at or below target, and a different
+            advertiser suits at least 20% of sections in the next category. Hold
+            if the result is unclear or fill drops more than half a percentage
+            point. Roll back for sustained added P99 latency of 10 ms or more.
           </p>
         </Fold>
       </div>

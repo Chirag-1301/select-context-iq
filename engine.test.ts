@@ -24,6 +24,7 @@ import { auditSummary, guides, share } from "./audit";
 import { labelCheck, testBudget } from "./app/Evidence";
 import {
   buyers,
+  costCap,
   dealTerms,
   defaultDeals,
   defaultMarket,
@@ -98,8 +99,9 @@ test("deal terms quoted in the deck", () => {
     [t.open, t.worth, t.needed, t.costPerSale].map((n) => +n.toFixed(1)),
     [105, 126, 12.4, 655.6],
   );
-  // A true uplift of 10% stays inside the 5% cost-per-sale guardrail.
-  assert.ok(dealTerms(1, 118, 10).costPerSale / 700 < 1.05);
+  // Below the 12.4% pass mark the buyer would pay more than its target.
+  assert.ok(dealTerms(1, 118, 12).costPerSale > 700);
+  assert.ok(dealTerms(1, 118, 13).costPerSale < 700);
   for (const id of [0, 1, 2, 3])
     assert.equal(
       +(buyers[id].cpa * buyers[id].cvr).toFixed(2),
@@ -203,17 +205,35 @@ test("value model", () => {
     const p = pilot(pilotCases[k]);
     return [p.gain, p.lift, p.income, p.cost, p.net].map((n) => +n.toFixed(2));
   };
-  assert.deepEqual(row("One deal"), [604.8, 0.61, 90.72, 260, -169.28]);
-  assert.deepEqual(row("Three deals"), [1117.8, 1.13, 167.67, 260, -92.33]);
+  assert.deepEqual(row("One deal"), [604.8, 0.61, 90.72, 73.33, 17.39]);
+  assert.deepEqual(row("Three deals"), [1117.8, 1.13, 167.67, 73.33, 94.34]);
   assert.equal(
     Math.round(pilot(pilotCases["Three deals at ₹300 CPM"]).net),
-    197,
+    384,
   );
   const three = pilotCases["Three deals"];
   const even = pilot(three).breakEvenCPM!;
-  assert.equal(Math.round(even), 171);
+  assert.equal(Math.round(even), 48);
   assert.ok(Math.abs(pilot({ ...three, cpm: even }).net) < 1e-9);
-  assert.equal(pilot(pilotCases["One deal"], at({ uplift: 10 })).gain, 0);
+  const one = pilot(pilotCases["One deal"]);
+  assert.equal(one.needed!.toFixed(1), "5.9");
+  assert.equal(Math.round(one.spend), 8316);
+  // ₹118 clears the break-even. ₹117 is the lowest whole-rupee floor that does.
+  for (const [floor, pays] of [
+    [118, true],
+    [117, true],
+    [116, false],
+  ] as [number, boolean][])
+    assert.equal(
+      pilot(
+        pilotCases["One deal"],
+        at({ deals: { ...defaultDeals, 1: { on: true, floor } } }),
+      ).net > 0,
+      pays,
+    );
+  const none = pilot(pilotCases["One deal"], at({ uplift: 10 }));
+  assert.equal(none.gain, 0);
+  assert.equal(Math.round(none.net), -73);
 });
 test("a brand that already wins a slot gets no deal there", () => {
   const ps = pairs(guide, at({ deals: allOn }));
@@ -229,10 +249,9 @@ test("buyer test size, reliability and budget quoted in the deck", () => {
     [90, 50, 10, 1],
   );
   assert.equal(Math.round(sampleRPM((0.6 * 8) / 110) / 1000), 56);
-  assert.equal(
-    testBudget.reduce((s, x) => s + x[1], 0),
-    564800,
-  );
+  const paid = (who: string) =>
+    testBudget.filter((x) => x[3] === who).reduce((s, x) => s + x[1], 0);
+  assert.deepEqual([paid("Buyer"), paid("Media.net")], [184800, costCap]);
 });
 test("an approved label survives a day and lapses after 180", () => {
   const day = 86400000;
@@ -271,17 +290,18 @@ test("rollout decisions follow contribution and guardrails", () => {
     );
     return experiment(1e6, c, x, { contribution: p.net, ...e }).decision;
   };
-  assert.match(run("One deal"), /Test only/);
-  assert.match(run("Three deals"), /Test only/);
+  assert.match(run("One deal"), /Worth a revenue test/);
+  assert.match(run("One deal", { contribution: -1 }), /Test only/);
+  assert.match(run("Three deals"), /Worth a revenue test/);
   assert.match(run("Three deals at ₹300 CPM"), /Worth a revenue test/);
   assert.match(run("Three deals at ₹300 CPM", {}, 1), /Hold/);
   assert.match(run("Three deals at ₹300 CPM", {}, 2), /Roll back/);
   assert.equal(
-    run("Three deals at ₹300 CPM", { lower95: 1, cpaRise: 5 }),
+    run("Three deals at ₹300 CPM", { lower95: 1, cpaRise: 0 }),
     "Expand",
   );
   assert.match(
-    run("Three deals at ₹300 CPM", { lower95: 1, cpaRise: 5.1 }),
+    run("Three deals at ₹300 CPM", { lower95: 1, cpaRise: 0.1 }),
     /Pause/,
   );
 });

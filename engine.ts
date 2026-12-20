@@ -613,11 +613,13 @@ export type Pilot = {
   bids: number;
   rate: number;
   lookup: number;
+  slots: number;
   perApproval: number;
   cpm: number;
 };
 export const openCPM = 110;
 export const approvalCost = 25; // ₹ for about five minutes of review per guide
+export const costCap = 25000; // ₹, the most Media.net spends on the test
 const base = {
   watch: 14,
   hydration: 0,
@@ -625,7 +627,8 @@ const base = {
   bids: 60,
   rate: 15,
   lookup: 160,
-  perApproval: 2.5, // lakh requests served before the text changes
+  slots: 3, // one lookup serves every slot on the page
+  perApproval: 12.5, // lakh requests per approval, as only busy guides are reviewed
   cpm: openCPM,
 };
 export const pilotCases: Record<string, Pilot> = {
@@ -663,11 +666,18 @@ export function pilot(c: Pilot, market = defaultMarket, n = 1e6, fill = 90) {
     (impressions * (c.bids / 100) * weight((t) => t.premium) * scale) / 1000;
   const income = (gain * c.rate) / 100;
   const approvals = (n / (c.perApproval * 1e5)) * approvalCost,
-    cost = (n / 1e6) * c.lookup + approvals;
+    cost = ((n / 1e6) * c.lookup) / c.slots + approvals;
+  // What the matched deals would earn at the open price.
+  const matched = c.watch + c.hydration + c.recovery;
+  const spend =
+    (((impressions * c.bids) / 100) * (matched / 100) * c.cpm) / 1000;
   return {
     terms,
     sells: gain > 0,
-    matched: c.watch + c.hydration + c.recovery,
+    matched,
+    spend,
+    // Extra revenue, as a share of deal spend, that covers Media.net's cost.
+    needed: spend * c.rate > 0 ? (cost / ((spend * c.rate) / 100)) * 100 : null,
     won,
     before,
     gain,
@@ -763,7 +773,7 @@ export function experiment(
   const floor = Math.max(0, control[0] - 0.5);
   const added = treatment[4] - control[4];
   const extra = treatment[6] - control[6];
-  const cpaFail = e.cpaRise !== undefined && e.cpaRise > 5;
+  const cpaFail = e.cpaRise !== undefined && e.cpaRise > 0;
   const latencyFail = added >= 10;
   const decision =
     treatment[3] > 0 ||
