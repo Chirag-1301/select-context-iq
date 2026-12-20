@@ -20,8 +20,7 @@ import {
   delta,
   percent,
   economics,
-  breakEvenUplift,
-  deals,
+  dealTerms,
 } from "../engine";
 import { set, useDecision, choose } from "./store";
 import {
@@ -88,19 +87,13 @@ function Creative({
   );
 }
 function comparison(page: Decision, hybrid: Decision) {
-  const fit = (d: Decision) =>
-    hybrid.local
-      ? hybrid.list.find((c) => c.id === d.winner?.id)?.score
+  const fits = (d: Decision) =>
+    hybrid.local && d.winner
+      ? hybrid.local.topics.includes(d.winner.id)
       : undefined;
-  const left = fit(page),
-    right = fit(hybrid);
-  return {
-    page,
-    hybrid,
-    left,
-    right,
-    better: left !== undefined && right !== undefined && right > left,
-  };
+  const left = fits(page),
+    right = fits(hybrid);
+  return { page, hybrid, left, right, better: !left && !!right };
 }
 type Pair = ReturnType<typeof comparison>;
 function Metrics({ pair }: { pair: Pair }) {
@@ -137,7 +130,7 @@ function Metrics({ pair }: { pair: Pair }) {
     d.local?.topic || d.page?.category || "Unavailable",
     d.ctx?.intent || "—",
     d.winner ? "Passed" : d.page ? "No winner" : "Unverified",
-    d.winner ? d.winner.score + "/100" : "—",
+    d.viaDeal ? "Deal" : d.winner ? "Open bid" : "—",
     d.winner ? "₹" + d.winner.expected.toFixed(2) : "—",
     d.mappingFailure ?? d.status,
     d.latency + " ms",
@@ -193,7 +186,7 @@ function Metrics({ pair }: { pair: Pair }) {
                 "Context",
                 "Intent",
                 "Suitability",
-                "Auction score",
+                "Won by",
                 "Expected CPM",
                 "Cache",
                 "Latency",
@@ -206,22 +199,17 @@ function Metrics({ pair }: { pair: Pair }) {
               ))}
             </tbody>
           </table>
-          <p>
-            Simulated values. Section fit scores both ads against the same
-            paragraph after the auction.
-          </p>
+          <p>Simulated values.</p>
         </div>
       )}
     </div>
   );
 }
 function Explanation({ pair, inspect }: { pair: Pair; inspect: () => void }) {
-  const { page, hybrid, left, right, better } = pair;
+  const { page, hybrid, left, right } = pair;
   const a = page.winner,
     b = hybrid.winner;
-  const same = a?.id === b?.id;
   const why = hybrid.reason;
-  const scored = hybrid.local && !!(a || b);
   return (
     <div className="why">
       <div className="row between">
@@ -235,24 +223,19 @@ function Explanation({ pair, inspect }: { pair: Pair; inspect: () => void }) {
       <p>{why}</p>
       <div className="measure">
         <div className="row between">
-          <b>{scored ? "Section fit" : "Auction score"}</b>
-          <span>
-            {!b
-              ? "No paid fill"
-              : better
-                ? "Better match"
-                : same
-                  ? "Same match"
-                  : "Different match"}
-          </span>
+          <b>Matches this section?</b>
         </div>
-        {(scored ? [left, right] : [a?.score, b?.score]).map((n, i) => (
-          <div key={i} className="meter">
-            <span>{i ? "Hybrid" : "Page-level"}</span>
-            <div>
-              <i style={{ width: (n ?? 0) + "%" }} />
-            </div>
-            <b>{n === undefined ? "—" : n + "/100"}</b>
+        {[
+          ["Page-level", a, left],
+          ["Hybrid", b, right],
+        ].map(([name, c, ok]) => (
+          <div key={String(name)} className="row between fit">
+            <span>
+              {String(name)} · {(c as Winner)?.brand ?? "No fill"}
+            </span>
+            <b className={ok ? "yes" : ""}>
+              {ok === undefined ? "No label" : ok ? "✓ Yes" : "✗ No"}
+            </b>
           </div>
         ))}
       </div>
@@ -314,6 +297,10 @@ function Passage({
 }
 function Details({ pair }: { pair: Pair }) {
   const { page, hybrid } = pair;
+  const { market } = useDecision();
+  const terms =
+    hybrid.offer &&
+    dealTerms(hybrid.offer.id, hybrid.offer.floor, market.uplift);
   return (
     <>
       <div className="scoring">
@@ -321,29 +308,35 @@ function Details({ pair }: { pair: Pair }) {
           Decision details · {hybrid.section.name} ·{" "}
           {hybrid.local?.by ?? "Page context"}
         </small>
-        <h3>Product 40 · Topic 30 · Intent 20 · Page 10</h3>
+        <h3>Four checks before a deal can bid</h3>
         <p>
-          Enforce page safety first. Product match required · Minimum score{" "}
-          {page.minScore}/100. Rank eligible bids by expected CPM. Page-level
-          demand always competes. A section match can only add a deal bid.
+          The topic matches, the label is approved, the text is not negative and
+          the page is safe. Page-level demand always competes. A section match
+          can only add a deal.
         </p>
         <div className="candidates">
           {hybrid.list.map((c) => (
             <div key={c.id} className="note">
               <b>
-                {c.brand} · Section score {c.score}/100
+                {c.brand} · ₹{c.bid} {c.kind}
               </b>
-              <p>
-                {c.reason} · Open bid ₹{c.bid} {c.kind}
-                {deals[c.id] ? " · Has a deal" : " · No deal"}
-              </p>
+              {hybrid.local ? (
+                <p>
+                  {c.checks.map(([name, ok]) => (
+                    <span key={name} className={ok ? "yes" : "no"}>
+                      {ok ? "✓ " : "✗ "}
+                      {name}
+                      <br />
+                    </span>
+                  ))}
+                </p>
+              ) : (
+                <p>{c.reason}</p>
+              )}
             </div>
           ))}
         </div>
-        <p>
-          CTR is fixed for both strategies. Scores decide whether a deal may be
-          offered. They never change a bid.
-        </p>
+        <p>CTR is the same for both strategies.</p>
       </div>
       {page.winner && hybrid.winner && (
         <div className="note pricing">
@@ -353,18 +346,12 @@ function Details({ pair }: { pair: Pair }) {
             {percent(delta(page.winner.expected, hybrid.winner.expected))})
           </b>
           <p>{hybrid.reason}</p>
-          {hybrid.offer && page.winner && (
+          {hybrid.offer && terms && (
             <p>
-              {hybrid.offer.brand} · ₹{deals[hybrid.offer.id].cpa} target cost
-              per sale × {(deals[hybrid.offer.id].cvr * 100).toFixed(1)}%
-              conversion = ₹{(hybrid.offer.base / 5).toFixed(2)} per click. It
-              needs{" "}
-              {breakEvenUplift(
-                page.winner.expected,
-                hybrid.offer.base,
-              )?.toFixed(2)}
-              % more conversions to match {page.winner.brand}’s open bid at the
-              same cost per sale.
+              {hybrid.offer.brand} can afford ₹{terms.worth.toFixed(2)} CPM and
+              the floor is ₹{hybrid.offer.floor}. It needs{" "}
+              {terms.needed.toFixed(1)}% more conversions to accept without
+              raising its ₹{terms.target} cost per sale.
             </p>
           )}
         </div>
@@ -384,8 +371,7 @@ function Details({ pair }: { pair: Pair }) {
             )}
             {d.winner && (
               <p>
-                Auction score {d.winner.score}/100 · ₹{+d.winner.bid.toFixed(2)}{" "}
-                {d.winner.kind}{" "}
+                ₹{+d.winner.bid.toFixed(2)} {d.winner.kind}{" "}
                 {d.winner.kind === "CPC" && (
                   <>· {(d.winner.ctr * 100).toFixed(2)}% assumed CTR</>
                 )}{" "}
@@ -416,39 +402,6 @@ function Details({ pair }: { pair: Pair }) {
         ))}
       </div>
       <AuctionLog />
-      <Fold title="Campaign relevance comparison">
-        <p>
-          Targeting scores use the information available to each approach.
-          Section fit above compares both winners on the same text. Neither
-          score predicts observed performance.
-        </p>
-        {page.list.map((c) => (
-          <div className="note" key={c.id}>
-            <b>
-              {c.brand} · {c.product}
-            </b>
-            {[page, hybrid].map((d) => {
-              const candidate = d.list.find((v) => v.id === c.id)!;
-              return (
-                <div
-                  key={d.source + String(d.hybrid)}
-                  className={"score " + (d.hybrid ? "win" : "")}
-                >
-                  <div className="row between">
-                    <span style={{ color: "inherit" }}>
-                      {d.hybrid ? "Hybrid" : "Page-level"} · {candidate.reason}
-                    </span>
-                    <b>{candidate.score}/100</b>
-                  </div>
-                  <div>
-                    <div style={{ width: candidate.score + "%" }} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ))}
-      </Fold>
     </>
   );
 }
@@ -531,11 +484,14 @@ export default function Simulator() {
             {stats.headline} {stats.change !== null && percent(stats.change)}
           </h3>
           <p>
-            A buyer can pay more per click when more clicks convert. Set the
-            uplift to 0% and the open bids win every slot, so the publisher
-            earns the same ₹110. Assumed CTR 0.50%.
+            One watch deal is live, as in the pilot. If matched clicks convert
+            well enough, Garmin accepts the floor price. If not, the open bid
+            serves and the publisher earns the same ₹110. Assumed CTR 0.50%.
           </p>
           <Uplift />
+          <Link className="link" href="/deals/">
+            Set the floor price or add a deal
+          </Link>
         </div>
       )}
       <div className="journal">

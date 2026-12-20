@@ -4,12 +4,18 @@ import { articles, Article } from "../data";
 import {
   decide,
   classify,
-  cutoff,
-  Bids,
-  scenariosRPM,
+  groups,
+  pilot,
   defaultMarket,
   pilotCases,
+  type Bids,
+  type Market,
+  type Pilot,
 } from "../engine";
+// Simulator, Deal builder and Performance share one uplift and one floor price.
+function outcome(market: Market, c: Pilot, situation = 0) {
+  return groups(pilot(c, market).average, c.cost / 1000, situation);
+}
 function initial() {
   return {
     revision: 0,
@@ -21,7 +27,7 @@ function initial() {
     guide: articles[0],
     index: 0,
     n: 1e6,
-    values: scenariosRPM.slice(0, 2),
+    values: outcome(defaultMarket, pilotCases.Base),
     draft: {} as Bids,
     a: articles[0],
     slot: 1,
@@ -34,7 +40,6 @@ function initial() {
       cache: string;
       safety: string;
       winner?: string;
-      score?: number;
       bid: string;
       expected?: number;
       ctr?: number;
@@ -57,6 +62,21 @@ function initial() {
 }
 export const useStore = create(initial);
 export const set = useStore.setState;
+export function tune(change: {
+  market?: Partial<Market>;
+  pilotCase?: Pilot;
+  situation?: number;
+}) {
+  const s = useStore.getState();
+  const market = { ...s.market, ...change.market },
+    pilotCase = change.pilotCase ?? s.pilotCase,
+    index = change.situation ?? s.index;
+  set({ market, pilotCase, index, values: outcome(market, pilotCase, index) });
+}
+export function setDeal(id: number, change: { on?: boolean; floor?: number }) {
+  const { deals } = useStore.getState().market;
+  tune({ market: { deals: { ...deals, [id]: { ...deals[id], ...change } } } });
+}
 export function choose(a: Article) {
   if (a === articles[0] && useStore.getState().tour < 0)
     a = useStore.getState().guide;
@@ -128,7 +148,7 @@ export function simulate(fault: number) {
 export function useDecision() {
   const s = useStore();
   const get = (i: number, h = s.hybrid) =>
-    decide(s.a, i, h, s.cache, s.fault, s.bids, s.approved, cutoff, s.market);
+    decide(s.a, i, h, s.cache, s.fault, s.bids, s.approved, s.market);
   return { ...s, get, d: get(s.slot) };
 }
 
@@ -145,7 +165,6 @@ function snapshot(
     s.fault,
     s.bids,
     s.approved,
-    cutoff,
     s.market,
   );
   const w = d.winner;
@@ -161,7 +180,6 @@ function snapshot(
         ? "Policy block enforced"
         : "Page checked",
     winner: w?.brand,
-    score: w?.score,
     expected: w?.expected,
     ctr: w?.kind === "CPC" ? w.ctr : undefined,
     bid: w ? "₹" + +w.bid.toFixed(2) + " " + w.kind : "—",
@@ -223,7 +241,7 @@ export function visit(tour: number) {
     }
     set({ ...edited, tour });
   } else {
-    const index = tour - 6;
-    set({ tour, index, values: [scenariosRPM[0], scenariosRPM[index + 1]] });
+    set({ ...initial(), tour });
+    if (tour === 7) tune({ market: { uplift: 0 } });
   }
 }

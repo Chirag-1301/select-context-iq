@@ -8,7 +8,8 @@ import { CirclePlay, RotateCcw, Menu, X } from "lucide-react";
 import { reset, autoTour, startTour, useStore } from "./store";
 import Simulator from "./Simulator";
 import { Flow, Performance } from "./Views";
-const paths = ["simulator", "performance"];
+import Deals from "./Deals";
+const paths = ["", "deals/", "performance/"];
 export default function App({ route }: { route: string }) {
   const [menu, M] = useState(false);
   const router = useRouter(),
@@ -63,15 +64,10 @@ export default function App({ route }: { route: string }) {
             {menu ? <X /> : <Menu />}
           </button>
           <div className={"links " + (menu ? "open" : "")}>
-            {["Simulator", "Performance"].map((n, i) => (
-              <Link
-                key={n}
-                href={i ? "/" + paths[i] : "/"}
-                onClick={() => M(false)}
-              >
-                {(view === "performance" ? 1 : 0) === i && (
-                  <motion.div layoutId="active" className="active" />
-                )}
+            {["Simulator", "Deal builder", "Performance"].map((n, i) => (
+              <Link key={n} href={"/" + paths[i]} onClick={() => M(false)}>
+                {(view === "performance" ? 2 : view === "deals" ? 1 : 0) ===
+                  i && <motion.div layoutId="active" className="active" />}
                 <span>{n}</span>
               </Link>
             ))}
@@ -98,6 +94,8 @@ export default function App({ route }: { route: string }) {
         <div key={revision}>
           {view === "performance" ? (
             <Performance />
+          ) : view === "deals" ? (
+            <Deals />
           ) : view === "how-it-works" ? (
             <Flow />
           ) : (
@@ -112,15 +110,15 @@ export default function App({ route }: { route: string }) {
           <summary>Model assumptions and credits</summary>
           <p>
             Sample sections use labels written offline by a large language model
-            (Claude) and stored with the article. They have not been checked by
-            human reviewers. Typed text uses English keyword rules, which can
-            miss paraphrases and safety risks or flag benign text. Page
-            exclusions override section matches. Page-level demand always stays
-            in the auction. Conversion uplift, bids, costs and Media.net’s rate
-            are assumptions. Profiles expire after one hour. No live ad requests
-            or user profiling. Independent IIM Bangalore APM case study by
-            Chirag Khandelwal. Photography from Unsplash, fonts via Fontsource.
-            See repository for asset credits.
+            (Claude) and treated as approved so the demo can run. No person has
+            checked them yet. Typed text gets a keyword draft, which cannot
+            trigger a deal until you approve it. Keyword safety checks can miss
+            risks or flag harmless text, so this is not a production safety
+            system. Conversion uplift, bids, bid rate, costs and Media.net’s
+            rate are assumptions. Labels expire after one hour. No live ad
+            requests or user profiling. Independent IIM Bangalore APM case study
+            by Chirag Khandelwal. Photography from Unsplash, fonts via
+            Fontsource. See repository for asset credits.
           </p>
         </details>
       </main>

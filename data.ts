@@ -1,3 +1,4 @@
+import type { Label } from "./labels";
 export const scenarios = [
   "Marathon guide",
   "Single-topic article",
@@ -18,6 +19,7 @@ export function article(
     text,
     key: id + "-" + i,
     slot: "0" + (i + 1),
+    approvedLabel: undefined as Label | undefined,
   }));
   const body = sections.map((s) => s.text).join(" ");
   return {
@@ -208,6 +210,7 @@ export function reviseGuide(
   title: string,
   heading: string,
   text: string,
+  label?: Label,
 ) {
   const next = article(
     original.id,
@@ -218,5 +221,6 @@ export function reviseGuide(
       i === 1 ? ["Edited section", heading, text] : [s.label, s.name, s.text],
     ),
   );
+  next.sections[1].approvedLabel = label;
   return { ...next, version: original.version + 1 };
 }

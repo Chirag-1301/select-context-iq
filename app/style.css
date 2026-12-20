@@ -1736,3 +1736,32 @@ form input[type="checkbox"] {
 .pilotModel h2 {
   margin: 7px 0;
 }
+.fit {
+  margin-top: 8px;
+  font-size: 14px;
+}
+.fit b.yes,
+.candidates .yes {
+  color: #1c7a4d;
+}
+.candidates .no {
+  color: var(--m);
+}
+.checks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.checks p {
+  margin-top: 6px;
+}
+@media (max-width: 850px) {
+  .checks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.review label.row {
+  display: flex;
+  gap: 8px;
+  font-weight: 500;
+}

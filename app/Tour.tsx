@@ -15,13 +15,13 @@ const targets = [
 ];
 const headings = [
   "Hybrid contextual targeting",
-  "Section relevance scoring",
-  "Page-level safety override",
+  "Four checks before a deal",
+  "Page safety comes first",
   "Asynchronous classification",
   "Cache invalidation and fallback",
   "Auction logging and measurement",
   "Base case",
-  "No uplift, no gain",
+  "No uplift, no deal",
 ];
 export default function Tour({ step, route }: { step: number; route: string }) {
   const origin = useRef(typeof window !== "undefined" ? window.scrollY : 0);
@@ -42,31 +42,31 @@ export default function Tour({ step, route }: { step: number; route: string }) {
     stats.headline +
       " " +
       percent(stats.change) +
-      " across three slots. Watch slot " +
-      percent(page && w ? delta(page.expected, w.expected) : null) +
-      ". Assumes " +
+      " across three slots. Garmin pays the ₹" +
+      market.deals[1].floor +
+      " floor because matched clicks are assumed to convert " +
       market.uplift +
-      "% more conversions beside matching content.",
+      "% better.",
     gps.reason +
-      " Scores decide whether a deal may be offered. They never change a bid.",
+      " Nike and Gatorade fail the topic check here. Nothing is scored or weighted.",
     "Aero North excludes stories about flight disruption. Its deal is withheld even beside a positive paragraph about flights, and Haven’s open bid keeps the slot filled.",
-    "Context IQ labels the article when it changes. At auction time the server reads the saved profile.",
+    "Each section is labelled when the article changes. At auction time the server only reads the saved label.",
     restored
-      ? "Classification restored the profile. The next request hits v" +
+      ? "Fresh labels restored the deal. The next request hits v" +
         a.version +
         " and " +
         d.winner?.brand +
         " wins."
-      : "The edit invalidates the old profile. Until page safety is verified again, affected campaigns stay out in both groups.",
-    "Unfilled requests still count. Finish opens Performance, where the pilot model covers a whole guide instead of three slots.",
-    "One deal matches about 15% of slots on a running guide, so request RPM rises from ₹" +
+      : "The edit makes the saved labels out of date, so the deal is dropped. Nike’s open bid keeps the slot earning.",
+    "Every request is logged, with or without the deal. Finish opens Performance, where the value model covers a whole guide.",
+    "One watch deal matches about 14% of sections on a running guide. Request RPM rises from ₹" +
       base.rpm.toFixed(2) +
       " to ₹" +
       b.rpm.toFixed(2) +
-      ". This supports a controlled test.",
-    "Without extra conversions the buyer has no reason to bid more. Request RPM stays at ₹" +
+      ". That is enough to test the idea, not to pay for the product.",
+    "With no extra conversions, Garmin cannot afford the floor. The open bid serves and request RPM stays at ₹" +
       b.rpm.toFixed(2) +
-      " and Media.net pays the processing cost. Hold the rollout.",
+      ".",
   ];
   function finish(destination?: string) {
     endTour();

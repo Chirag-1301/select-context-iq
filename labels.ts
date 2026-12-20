@@ -1,5 +1,6 @@
 import { articles } from "./data";
 // Section labels written once, offline, by a large language model (Claude).
+// They are treated as approved so the demo can run. The author should check them.
 // They are stored with the article and read at request time. The site never
 // calls a model. A label applies only while the section text is unchanged.
 export type Label = {
@@ -8,6 +9,7 @@ export type Label = {
   negative?: boolean;
   safety?: string[];
   why: string;
+  by?: string;
 };
 const research = "Product research" as const,
   info = "Informational" as const;

@@ -1,4 +1,4 @@
-import { deals, payloads, type Decision, type Market } from "./engine";
+import { payloads, type Decision, type Market } from "./engine";
 import type { Article } from "./data";
 export type BuyerEvent = {
   id: string;
@@ -29,8 +29,7 @@ export function buyerPreview(
   };
   const offer = d.offer;
   const withheld = d.list.find(
-    (c) =>
-      deals[c.id] && c.reason !== "Eligible" && d.ctx?.topics.includes(c.id),
+    (c) => market.deals[c.id]?.on && c.reason !== "Eligible" && c.matched,
   );
   const reason = !d.page
     ? "Unverified safety"
@@ -46,13 +45,26 @@ export function buyerPreview(
             ? "Incompatible buyer"
             : "Eligible";
   const reachable = reason === "Eligible" && !!offer;
-  const bid = reachable && market.mode === 0;
+  const bid = reachable && market.mode === 0 && d.affordable;
   const request = {
     ...base,
     id,
     imp: base.imp.map((imp) =>
       reachable
-        ? { ...imp, pmp: { private_auction: 0, deals: [{ id: offer.dealId }] } }
+        ? {
+            ...imp,
+            pmp: {
+              private_auction: 0,
+              deals: [
+                {
+                  id: offer.dealId,
+                  bidfloor: offer.floor,
+                  bidfloorcur: "INR",
+                  at: 1,
+                },
+              ],
+            },
+          }
         : imp,
     ),
     cur: ["INR"],

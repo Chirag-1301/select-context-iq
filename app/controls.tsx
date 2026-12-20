@@ -9,10 +9,17 @@ import {
   choose,
   set,
   simulate,
+  tune,
   useDecision,
   useStore,
 } from "./store";
-import { breakEvenUplift, faults, payloads, type Decision } from "../engine";
+import {
+  campaigns,
+  dealTerms,
+  faults,
+  payloads,
+  type Decision,
+} from "../engine";
 export function Modal({
   title,
   close,
@@ -78,12 +85,9 @@ export function Fold({
     </details>
   );
 }
-export function Uplift() {
-  const { market, get, slot } = useDecision();
-  // Use this slot's deal, or the watch slot when the current one has none.
-  const d = [slot, 1].map((i) => get(i, true)).find((x) => x.offer);
-  const needed =
-    d?.offer && d.open ? breakEvenUplift(d.open.expected, d.offer.base) : null;
+export function Uplift({ plain }: { plain?: boolean }) {
+  const { market, a } = useDecision();
+  const live = [1, 0, 2].filter((id) => market.deals[id].on);
   return (
     <label className="uplift">
       Assumed extra conversions beside matching content · {market.uplift}%
@@ -93,14 +97,25 @@ export function Uplift() {
         max="40"
         step="1"
         value={market.uplift}
-        onChange={(e) =>
-          set({ market: { ...market, uplift: +e.target.value } })
-        }
+        onChange={(e) => tune({ market: { uplift: +e.target.value } })}
       />
-      {needed !== null && d?.offer && (
+      {!plain && a.id === "marathon" && (
         <span className="meta">
-          {d.offer.brand} needs more than {needed.toFixed(2)}% to beat{" "}
-          {d.open!.brand}’s open bid.
+          {live.length
+            ? live
+                .map((id) => {
+                  const floor = market.deals[id].floor;
+                  return (
+                    campaigns[id].brand +
+                    " needs at least " +
+                    dealTerms(id, floor, 0).needed.toFixed(1) +
+                    "% to accept the ₹" +
+                    floor +
+                    " floor."
+                  );
+                })
+                .join(" ")
+            : "No deal is live. Open the Deal builder to add one."}
         </span>
       )}
     </label>
@@ -212,24 +227,25 @@ export function Cache() {
           Cache now ·{" "}
           {d.status === "Hit" ? "v" + a.version + " ready" : d.status}
         </h3>
-        {d.page ? (
+        {d.status === "Hit" && d.page ? (
           <p>
-            Saved profile · {d.page.topic} ·{" "}
-            {Object.keys(d.data!.sections).length} section profiles
+            Saved labels · {Object.keys(d.data!.sections).length} sections
             <br />
             {ready ? "Next request" : "Request"} → cache lookup → {d.source} ·{" "}
-            {d.local?.topic || d.page.topic} → page safety → auction → log
+            {d.local?.topic || d.page.topic} → four checks → auction → log
           </p>
         ) : (
           <p>
-            {entry && d.status === "Stale"
-              ? "Rejected v" + entry.version + " mapping · "
+            {d.status === "Stale" && entry
+              ? "Rejected v" + entry.version + " labels · "
               : ""}
-            v{a.version} request · Page safety unverified · Refresh queued
+            {d.page
+              ? "Deal dropped · Page-level demand continues · Refresh queued"
+              : "Page safety unavailable · No ad runs in either group"}
           </p>
         )}
-        {d.mappingFailure && (
-          <p>{d.mappingFailure} · Verified page fallback · Refresh queued</p>
+        {d.status === "Hit" && d.mappingFailure && (
+          <p>{d.mappingFailure} · Deal dropped · Page-level demand continues</p>
         )}
         {ready && <p>Fresh profile available for the next request.</p>}
         {tour < 0 && (
@@ -349,11 +365,9 @@ export function Auction({ decision }: { decision?: Decision }) {
   return (
     <>
       <p>
-        Page safety → product evidence and a minimum auction score of{" "}
-        {d.minScore}/100 → expected CPM. Product, topic, intent and page context
-        carry up to 40, 30, 20 and 10 points. Scores never change CTR. Expected
-        CPM = CPC × fixed assumed CTR × 1,000, or the supplied CPM. External
-        buyers control their own bids.
+        The existing auction ranks open bids by expected CPM. A deal joins only
+        after four checks pass. Expected CPM = CPC × assumed CTR × 1,000. A deal
+        pays its floor price.
       </p>
       {d.local && (
         <div className="note">
@@ -368,10 +382,13 @@ export function Auction({ decision }: { decision?: Decision }) {
           <b>
             {c.brand} · {c.reason}
           </b>
-          <p>
-            Product + topic + intent + page ={" "}
-            {c.parts.map((x) => +x.toFixed(1)).join(" + ")} ≈ {c.score}
-          </p>
+          {d.local && (
+            <p>
+              {c.checks
+                .map(([name, ok]) => (ok ? "✓ " : "✗ ") + name)
+                .join(" · ")}
+            </p>
+          )}
           {c.reason !== "Eligible" ? (
             <p>
               {d.local ? "No deal for this slot" : "Excluded from ranking"} · ₹
@@ -433,8 +450,7 @@ export function AuctionLog() {
                     )}
                   </>
                 )}
-                {l.safety} · Auction score {l.score ?? "—"} · Bid {l.bid} ·
-                Fallback {l.fallback || "None"}
+                {l.safety} · Bid {l.bid} · Fallback {l.fallback || "None"}
               </p>
             </div>
           ))}

@@ -23,14 +23,22 @@ import {
   Request,
   Tabs,
 } from "./controls";
-import { logPair, set, useDecision, classifyCurrent, useStore } from "./store";
+import {
+  logPair,
+  set,
+  tune,
+  useDecision,
+  classifyCurrent,
+  useStore,
+} from "./store";
 import { PilotModel, default as Evidence } from "./Evidence";
 import {
   type Bids,
   fillMessage,
   experiment,
   pilotCases,
-  scenariosRPM,
+  pilot,
+  situations,
 } from "../engine";
 const pipeline = [
   [
@@ -50,7 +58,7 @@ const pipeline = [
   ],
   [
     "Section labels",
-    "A language model labels each section offline. Keyword rules cover unlabelled text.",
+    "A language model drafts each label offline. A person approves it.",
     "Keep the model out of the auction. Save labels only for distinct contexts.",
   ],
   [
@@ -112,19 +120,19 @@ export function Flow() {
           miss && i >= 2 && i <= 4
             ? [
                 [
-                  "Bypass context",
-                  "Skip contextual enrichment.",
+                  "Skip the deal",
+                  "Labels are missing or out of date, so no deal is offered.",
                   "Bound request latency.",
                 ],
                 [
                   "Existing safety",
-                  "Retain existing restrictions.",
+                  "Apply the page’s existing safety checks.",
                   "Keep policies active.",
                 ],
                 [
-                  "Baseline ranking",
-                  "Withhold all bids requiring unverified context.",
-                  "Preserve safety even if the slot goes unfilled.",
+                  "Page-level demand",
+                  "Send the request with page context only.",
+                  "Keep the slot earning.",
                 ],
               ][i - 2]
             : s,
@@ -208,7 +216,7 @@ export function Flow() {
           <>
             <p>
               {tab
-                ? "Page-level demand always competes. Section miss or timeout → no deal, and a refresh is queued. Unknown safety → withhold bids that require verification."
+                ? "Page-level demand always competes. Missing, stale or late labels → no deal, and a refresh is queued. Page safety unavailable → no ad in either group."
                 : "Asynchronous processing keeps expensive inference out of the auction. One topic needs only one profile. Mixed pages can add section signals."}
             </p>
             <div className={tab ? "path" : "path six"}>
@@ -267,21 +275,17 @@ export function Flow() {
           </>
         ) : (
           <>
-            <h3>
-              01 Safety gate → 02 Contextual relevance → 03 Economic ranking
-            </h3>
+            <h3>01 Page safety → 02 Deal checks → 03 Highest bid wins</h3>
             <p>
-              Adjust open bids and run the simplified auction. A deal bids its
-              open bid plus the assumed uplift. Hard exclusions always take
-              precedence.
+              Adjust open bids and run the simplified auction. A deal pays its
+              floor price if the buyer can afford it. Exclusions always come
+              first.
             </p>
             <div className="compare">
               {d.list.map((c) => (
                 <div className="note" key={c.id}>
                   <h3>{c.brand}</h3>
-                  <p>
-                    {c.reason} · {c.score}/100
-                  </p>
+                  <p>{c.reason}</p>
                   <NumberField
                     title={c.kind + " bid"}
                     value={draft[c.id] ?? c.bid}
@@ -416,15 +420,17 @@ const hints = [
 const signed = (n: number, unit: string) =>
   (n > 0 ? "+" : n < 0 ? "−" : "") + fmt(Math.abs(n), unit);
 export function Performance() {
-  const { configure, index, n, values, tour, missFill } = useStore();
-  const I = (index: number) => set({ index }),
-    N = (n: number) => set({ n }),
+  const { configure, index, n, values, tour, missFill, pilotCase, market } =
+    useStore();
+  const model = pilot(pilotCase, market);
+  const N = (n: number) => set({ n }),
     V = (values: number[][]) => set({ values });
   const [control, treatment] = values;
   const { a, b, breakEven, floor, added, decision, change, lift } = experiment(
     n,
     control,
     treatment,
+    { contribution: model.net },
   );
   const stress = stressFill(control, treatment, missFill);
   const rows = [a, b].map((m, i) => ({
@@ -473,18 +479,9 @@ export function Performance() {
       />
       <PilotModel />
       <Tabs
-        names={[
-          "Base case",
-          "No uplift",
-          "Fill loss",
-          "Safety or latency failure",
-        ]}
+        names={situations}
         index={index}
-        action={(i) => {
-          I(i);
-          V([scenariosRPM[0], scenariosRPM[i + 1]]);
-          set({ pilotCase: pilotCases.Base });
-        }}
+        action={(i) => tune({ situation: i })}
       />
       <div className="card mb-5">
         <Fold
@@ -629,7 +626,7 @@ export function Performance() {
             </h3>
             <p>{fillMessage(breakEven, treatment[0])}</p>
             <p>
-              <b>Pilot minimum {fmt(floor, "%")}</b> · At most one percentage
+              <b>Pilot minimum {fmt(floor, "%")}</b> · At most half a percentage
               point below control. Proposed delivery safeguard, subject to
               publisher agreement.
             </p>

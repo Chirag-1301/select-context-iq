@@ -14,21 +14,22 @@ The tour uses sample content and the current applied bids. Show recovery classif
 
 Use Marathon guide, Single-topic article or Brand safety. From Decision details, choose Integration details for the desired strategy. A direct visit to /how-it-works/ starts with the marathon GPS slot. /methodology/ redirects to the simulator. The footer contains assumptions and credits.
 
-Scroll through the article to compare the same paragraphs and ads side by side. Each explanation shows the section scores and expected CPM when both campaigns are available. Hover over, focus or tap the info button for context, intent, suitability, targeting score, cache and latency. Open Decision details for both auctions and request previews.
+Scroll through the article to compare the same paragraphs and ads side by side. Each explanation shows whether each ad matches the section, and its expected CPM, when both campaigns are available. Hover over, focus or tap the info button for context, intent, suitability, who won, cache and latency. Open Decision details for both auctions and request previews.
 
 ## How the auction works
 
-- **Page-level demand always competes.** The highest eligible open bid wins unless a deal beats it. A section match can only add a deal bid, so a missed match never empties a slot. Tests check this for every article, cache fault and buyer path.
-- **A buyer pays more only if matched clicks convert better.** Garmin's open bid is ₹700 target cost per sale × 3.0% conversion = ₹21 per click, or ₹105 CPM at 0.50% CTR. Nike's open bid is ₹110 CPM. Garmin needs more than 4.76% extra conversions to win. The default 20% uplift gives ₹126 CPM and is an assumption. At 0% the open bids win every slot.
-- **Labels come from a language model, offline.** labels.ts stores labels written by Claude for the sample sections and four editor examples. They have not been checked by human reviewers. A label applies only while the text is unchanged. Other text uses English keyword rules, which can miss paraphrases and safety risks. The site never calls a model.
-- **Page safety overrides relevance.** A risk found in any section restricts the whole page. Advice against a product withholds its deal.
-- **The simulator and buyer view share one decision**, so they always name the same winner.
+- **Page-level demand always competes.** The highest eligible open bid serves unless a deal beats it. Missing, stale, unmapped or late section labels only drop the deal. Page context and page safety belong to the existing system and do not depend on the label cache. If page safety itself is unavailable, no ad runs in either group.
+- **A deal has a floor price and the buyer pays the floor, not its full value.** Garmin's open bid is ₹700 target cost per sale × 3.0% conversion = ₹21 per click, or ₹105 CPM at 0.50% CTR. At 20% more conversions it can afford ₹126. The ₹118 floor splits the gain: the publisher earns ₹8 more than Nike's ₹110 open bid and Garmin pays ₹656 per sale. Garmin declines below 12.4% uplift.
+- **Four checks, no score.** The topic matches, the label is approved, the text is not negative and the page is safe.
+- **No deal runs on an unapproved label.** labels.ts stores labels written by Claude for the sample sections and four examples written for this demo. They are treated as approved so the demo can run, and the author should check them. Typed text gets a keyword draft that a person must approve.
+- **One setting everywhere.** The simulator, Deal builder, Integration page and Performance share one uplift and one set of deals. The demo starts with one live watch deal, as in the pilot.
 
-## Pilot model and guide audit
+## Value model, audit and label check
 
-- pilot() in engine.ts models one watch deal across a guide. In the base case it adds ₹1,296 per 10 lakh requests (+1.31%). Media.net keeps ₹194 at an assumed 15% rate and spends ₹160, a net ₹34. Deals must match at least 12.3% of slots to cover the cost.
-- audit.ts lists 11 publisher-owned guides found with three searches for multi-product guides and read on 20 December 2026. Some pages came from stored copies. Claude grouped the headings. The sample shows how mixed these guides are, not how common they are. Product sections stand in for ad slots, which were not observed.
-- sampleRate() and sampleRPM() calculate the sample sizes quoted in the deck.
+- pilot() models running guides. One watch deal adds ₹605 per 10 lakh requests (+0.61%). Media.net keeps ₹91 at an assumed 15% rate, which does not cover an assumed ₹160 cost. Four deals add ₹2,290, of which Media.net keeps ₹343. One deal tests the idea and does not pay for the product.
+- audit.ts lists every product heading on 14 publisher-owned running guides, four of them Indian, and the pages left out. Claude assigned the topics and nobody has checked them. Sections stand in for ad slots. An earlier version covered seven home-office and camping guides, averaged guides instead of sections, and did not list exclusions.
+- The label check runs the keyword rules on 61 real headings about watches, shoes, or hydration and nutrition. They find 27. This measures the keywords, not the language model.
+- sampleCell(), sampleRPM() and minimumLift() calculate the sample sizes quoted in the deck.
 
 ## Build and deploy
 
@@ -45,8 +46,8 @@ The existing release workflow builds the static export from main. The browser su
 | View | Desktop | Mobile |
 | --- | --- | --- |
 | Hybrid contextual targeting | [1440 × 900](screenshots/tour-1440-1.png) | [390 × 844](screenshots/tour-390-1.png) |
-| Section relevance scoring | [1440 × 900](screenshots/tour-1440-2.png) | [390 × 844](screenshots/tour-390-2.png) |
-| Page-level safety override | [1440 × 900](screenshots/tour-1440-3.png) | [390 × 844](screenshots/tour-390-3.png) |
+| Four checks before a deal | [1440 × 900](screenshots/tour-1440-2.png) | [390 × 844](screenshots/tour-390-2.png) |
+| Page safety comes first | [1440 × 900](screenshots/tour-1440-3.png) | [390 × 844](screenshots/tour-390-3.png) |
 | Asynchronous classification | [1440 × 900](screenshots/tour-1440-4.png) | [390 × 844](screenshots/tour-390-4.png) |
 | Cache invalidation and fallback | [1440 × 900](screenshots/tour-1440-5.png) | [390 × 844](screenshots/tour-390-5.png) |
 | Auction logging and measurement | [1440 × 900](screenshots/tour-1440-6.png) | [390 × 844](screenshots/tour-390-6.png) |
@@ -57,8 +58,8 @@ The existing release workflow builds the static export from main. The browser su
 ## Design and limits
 
 - data.ts defines the synthetic fixtures. engine.ts holds the cache schema, classifier, policy filters, scoring, CPC/CPM comparison, OpenRTB preview and experiment maths. app/store.ts manages the shared Zustand session. The existing ad server retains auction execution, budgets, pacing, frequency controls, pricing and delivery.
-- Product-vector cosine distance above 0.35 triggers section profiles. Product, topic, intent and page alignment carry 40/30/20/10 points. Scores decide whether a deal may be offered and never change a bid or CTR.
-- The one-hour TTL, relevance weights, bids, conversion rates, uplift, traffic, timings and costs are assumptions. No statistical or production claims are made. This cannot be used as a production safety system. No actual DSP traffic occurs.
+- Product-vector cosine distance above 0.35 triggers section labels.
+- The one-hour TTL, bids, floor prices, conversion rates, uplift, traffic, timings and costs are assumptions. No statistical or production claims are made. This cannot be used as a production safety system. No actual DSP traffic occurs.
 - OpenRTB 2.6 Content.cat and cattax use IAB Content Taxonomy 1.0. The private partner-only extension is illustrative.
 
 ## Assets

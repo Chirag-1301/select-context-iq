@@ -132,7 +132,7 @@ const { chromium } = require("playwright"),
       await p.evaluate(() => scrollTo(0, 0));
     }
     await winners(["Nike", "Nike"]);
-    await winners(["Nike", "Gatorade"], 2);
+    await winners(["Nike", "Nike"], 2);
     const info = row(1).locator(".infoWrap button");
     await info.hover();
     await p.locator(".metricBox").waitFor();
@@ -143,30 +143,28 @@ const { chromium } = require("playwright"),
     await p.locator(".metricBox").waitFor();
     await p.keyboard.press("Escape");
     await row(1).getByText("Decision details").click();
-    await p.getByText(/Auction score 73.*0.50%/).waitFor();
-    await p.getByText(/Auction score 100.*0.50%/).waitFor();
     await p
       .locator(".pricing")
-      .getByText(/4.76% more conversions/)
+      .getByText(/12.4% more conversions/)
       .waitFor();
-    await click("Campaign relevance comparison");
+    assert.equal(await p.locator(".candidates .yes").count(), 10);
     await p.keyboard.press("Escape");
     await click("Shared cache inspector");
     await click("Simulate article edit");
-    await winners([null, null], 1);
+    await winners(["Nike", "Nike"], 1);
     await row(1).getByText("Decision details").click();
     await click("Auction log · 2 simulated requests");
     await p.keyboard.press("Escape");
     await p
       .getByText(
-        /Page-level · 0 of 3 slots filled.*Hybrid · 0 of 3 slots filled/,
+        /Page-level · 3 of 3 slots filled.*Hybrid · 3 of 3 slots filled/,
       )
       .waitFor();
     await click("Simulate background classification");
     const status = async (text) =>
       p.locator(".cachePanel").getByText(text).waitFor();
     await status(/Cache now · v2 ready/);
-    await status(/Last request · v2 Stale/);
+    await status(/Last request · v2 Section labels out of date/);
     await click("Simulate next ad request");
     await status(/Last request · v2 Hit/);
     await winners(["Nike", "Garmin"], 1);
@@ -182,7 +180,7 @@ const { chromium } = require("playwright"),
     for (const v of ["3", "4"]) {
       await fallback.selectOption(v);
       await winners(["Nike", "Nike"], 1);
-      await status(/fallback/);
+      await status(/Deal dropped/);
     }
     await click("Single-topic article");
     await winners(["Nike", "Nike"]);
@@ -207,7 +205,7 @@ const { chromium } = require("playwright"),
     await shot("integration");
     await click("Hybrid targeting");
     const path = p.getByLabel("Buyer path");
-    await p.locator(".buyer").getByText("Deal wins", { exact: true }).waitFor();
+    await p.locator(".buyer").getByText("Open bid wins").waitFor();
     await p.getByLabel("Placement", { exact: true }).selectOption("1");
     await click("Technical details · Buyer request and DSP response");
     assert.ok(
@@ -256,22 +254,14 @@ const { chromium } = require("playwright"),
     await click("Simulator");
     await p
       .locator(".average")
-      .getByText(/₹120.67.*9.70%/)
+      .getByText(/₹112.67.*2.42%/)
       .waitFor();
-    await row(1)
-      .getByText(/14.55%/)
-      .waitFor();
+    await row(1).getByText(/7.27%/).waitFor();
     await click("Take a tour");
-    await p
-      .locator(".guide p")
-      .getByText(/9.70%.*14.55%/)
-      .waitFor();
+    await p.locator(".guide p").getByText(/2.42%/).waitFor();
     await click("Skip");
     await row(1).getByText("Decision details").click();
-    await p
-      .locator(".pricing")
-      .getByText(/14.55%/)
-      .waitFor();
+    await p.locator(".pricing").getByText(/7.27%/).waitFor();
     await p.keyboard.press("Escape");
     await click("Reset demo");
     await click("Test your own section");
@@ -279,12 +269,21 @@ const { chromium } = require("playwright"),
     const result = (text) =>
       p.locator(".previewResult").getByText(text).first().waitFor();
     await result(/Nike → Garmin/);
-    await result(/Keyword rules alone · No product match/);
+    await result(/Keyword draft · No product topic/);
     await click("Negative advice");
     await result(/Negative coverage/);
     await click("Unrelated");
     await result(/Nike → Nike/);
     await click("Safety exclusion");
+    await result(/No fill → No fill/);
+    const write = (x) => p.getByLabel("Section text").fill(x);
+    await write("Pick a GPS watch. One that dies at kilometre 35 is useless.");
+    await result(/Nike → Nike/);
+    await result(/Label not approved/);
+    await p.getByLabel(/approve this label/).check();
+    await result(/Nike → Garmin/);
+    await write("Two runners passed away here. Their GPS watch data is safe.");
+    assert.equal(await p.getByLabel(/approve this label/).isChecked(), false);
     await result(/No fill → No fill/);
     await p.getByLabel("Section text").fill("A climbing wall in a museum.");
     await click("Apply section");
@@ -293,23 +292,36 @@ const { chromium } = require("playwright"),
     await click("Skip");
     await winners(["Nike", "Nike"], 1);
     await click("Reset demo");
-    await click("Performance");
-    await p
-      .getByText("Promising. Run a controlled test.")
-      .waitFor({ timeout: 30000 });
-    await shot("performance");
-    await click("No uplift");
-    await p.getByText("₹99 → ₹99").waitFor();
-    await click("High");
-    await p.getByText(/₹99 → ₹103.77/).waitFor();
-    await click("Fill loss");
-    await p
-      .getByText("Hold. Fewer filled slots outweigh higher eCPM.")
+    await click("Deal builder");
+    await p.getByText(/Both sides gain/).waitFor({ timeout: 30000 });
+    await shot("deal-builder");
+    await p.getByLabel(/Deal floor price/).fill("130");
+    await p.getByText(/Priced too high/).waitFor();
+    await p.getByLabel(/Deal floor price/).fill("122");
+    await click("Sports hydration");
+    await click("Make deal live");
+    await click("Simulator");
+    await row(1).waitFor({ timeout: 30000 });
+    await winners(["Nike", "Garmin"], 1);
+    await winners(["Nike", "Gatorade"], 2);
+    await row(1)
+      .getByText(/₹122 floor/)
       .waitFor();
-    await p.getByText(/₹99 → ₹96.95/).waitFor();
+    await p.locator(".average .uplift input").fill("0");
+    await click("Performance");
+    await p.getByText(/₹99 → ₹99$/).waitFor({ timeout: 30000 });
+    await click("Reset demo");
+    await click("Performance");
+    await p.getByText(/Test only. This volume/).waitFor({ timeout: 30000 });
+    await shot("performance");
+    await click("Four deals");
+    await p.getByText(/₹99 → ₹101.29/).waitFor();
+    await p.getByText(/Worth a revenue test/).waitFor();
+    await click("Timeouts cut fill");
+    await p.getByText(/Hold\. Fewer filled/).waitFor();
     await click("Safety or latency failure");
     await p.getByText("Roll back to page-level targeting").waitFor();
-    await click("Base case");
+    await click("Current inputs");
     await p.setViewportSize({ width: 390, height: 844 });
     await shot("performance-mobile");
     await p.setViewportSize({ width: 1440, height: 900 });
@@ -327,19 +339,19 @@ const { chromium } = require("playwright"),
     await p.locator(".guide").waitFor();
     await click("Skip");
     await p.getByText(/Fill must rise by 10/).waitFor();
-    await click("Base case");
+    await click("Current inputs");
     const slider = p.getByRole("slider", { name: /Hybrid fill/ });
     await slider.fill("85");
-    await p.getByText(/₹99 → ₹94.72/).waitFor();
+    await p.getByText(/₹99 → ₹95.66/).waitFor();
     await p.getByText(/Hold. Fewer filled/).waitFor();
     await slider.fill("88");
-    await p.getByText(/RPM −0.94%.*20,000 fewer/).waitFor();
-    await slider.fill("89");
-    await p.getByText(/₹99 → ₹99.18/).waitFor();
+    await p.getByText(/RPM \+0.04%.*20,000 fewer/).waitFor();
+    await slider.fill("89.5");
+    await p.getByText(/₹99 → ₹100.73/).waitFor();
     await click("Take a tour");
     for (let i = 0; i < 5; i++) await click("Next");
     await click("Finish");
-    await p.getByText(/₹99 → ₹99.18/).waitFor();
+    await p.getByText(/₹99 → ₹100.73/).waitFor();
     assert.ok(
       await p.getByRole("textbox", { name: "Average CPM" }).last().isVisible(),
     );
@@ -399,11 +411,11 @@ const { chromium } = require("playwright"),
       };
       const checks = [
         /Nike[\s\S]*Garmin/i,
-        /40.*30.*20.*10[\s\S]*45\/100/,
+        /Four checks[\s\S]*Topic matches/,
         /Aero North.*disruption/i,
         /v1 Hit/,
-        /Rejected v1 mapping/,
-        /Hybrid · No fill[\s\S]*Page-level · No fill/,
+        /Rejected v1 labels/,
+        /Hybrid · Nike[\s\S]*Page-level · Nike/,
       ];
       for (let i = 0; i < 6; i++) {
         assert.ok(
@@ -425,7 +437,7 @@ const { chromium } = require("playwright"),
         }
         await click(i === 5 ? "Compare scenarios" : "Next");
       }
-      await take("base", /₹99 → ₹100.30/);
+      await take("base", /₹99 → ₹99.60/);
       await click("Show no uplift");
       await take("low", /₹99 → ₹99[\s\S]*Hold/);
       await click(
@@ -501,7 +513,10 @@ const { chromium } = require("playwright"),
     await act("Test your own section");
     await offline.getByLabel("Section text").fill("PrivateText about clay.");
     await act("Apply section");
-    await offline.getByText(/No product match in this section/).first().waitFor();
+    await offline
+      .getByText(/No product topic in this section/)
+      .first()
+      .waitFor();
     await offline
       .locator(".placement")
       .nth(1)

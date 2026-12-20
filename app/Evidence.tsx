@@ -1,54 +1,43 @@
 import {
+  minimumLift,
   pilot,
   pilotCases,
-  sampleRate,
+  profile,
+  sampleCell,
   sampleRPM,
-  scenariosRPM,
   type Pilot,
 } from "../engine";
-import { auditSummary, guides } from "../audit";
-import { set, useStore } from "./store";
-import { Fold } from "./controls";
-const rupees = (n: number, digits = 0) =>
-  (n < 0 ? "−₹" : "₹") +
-  Math.abs(n).toLocaleString("en-IN", {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
-const count = (n: number, step: number) =>
+import { auditSummary, dealTopics, dropped, guides } from "../audit";
+import { tune, useStore } from "./store";
+import { Fold, Uplift } from "./controls";
+const rupees = (n: number) =>
+  (n < 0 ? "−₹" : "₹") + Math.abs(Math.round(n)).toLocaleString("en-IN");
+const about = (n: number, step: number) =>
   (Math.round(n / step) * step).toLocaleString("en-IN");
-const inputs: [keyof Pilot, string, number, number][] = [
-  ["matched", "Slots matched by the deal", 1, 60],
-  ["bids", "Matched requests with a deal bid", 0, 100],
-  ["uplift", "Extra conversions", 0, 40],
-  ["rate", "Media.net rate on media spend", 5, 30],
+const inputs: [keyof Pilot, string, number, number, string][] = [
+  ["matched", "Sections matched by live deals", 1, 70, "%"],
+  ["bids", "Matched requests with a deal bid", 0, 100, "%"],
+  ["rate", "Media.net rate on media spend", 5, 30, "%"],
+  ["cost", "Extra cost per 10 lakh requests", 0, 400, "₹"],
 ];
-// The outcome table below follows the pilot inputs.
-function apply(pilotCase: Pilot) {
-  const [control, hybrid] = scenariosRPM;
-  const treatment = [...hybrid];
-  treatment[2] = pilot(pilotCase).average;
-  set({ pilotCase, index: 0, values: [control, treatment] });
-}
 export function PilotModel() {
-  const { pilotCase } = useStore();
-  const m = pilot(pilotCase);
+  const { pilotCase, market } = useStore();
+  const m = pilot(pilotCase, market);
   return (
     <div className="card mb-5 pilotModel">
-      <small>Pilot model · One watch deal · 10 lakh eligible requests</small>
+      <small>Value model · 10 lakh requests on running guides</small>
       <h2>
         {rupees(m.gain)} more media revenue (+{m.lift.toFixed(2)}%)
       </h2>
       <p>
-        Media.net keeps {rupees(m.income)} and spends {rupees(m.cost)} on
-        processing, a net {rupees(m.net)}.{" "}
-        {m.breakEvenMatched === null
-          ? "The deal never beats the open bid, so nobody gains."
-          : m.breakEvenMatched > 100
-            ? "One deal cannot cover the cost at these inputs."
-            : "Deals must match at least " +
-              m.breakEvenMatched.toFixed(1) +
-              "% of slots to cover the cost."}
+        {m.sells
+          ? "Media.net keeps " +
+            rupees(m.income) +
+            ". After the assumed cost it " +
+            (m.net < 0 ? "loses " : "makes ") +
+            rupees(Math.abs(m.net)) +
+            "."
+          : "The buyer does not accept the deal at this uplift and floor, so nobody gains."}
       </p>
       <div className="row flex-wrap my-3">
         {Object.entries(pilotCases).map(([name, c]) => (
@@ -56,130 +45,196 @@ export function PilotModel() {
             key={name}
             className={c === pilotCase ? "purple" : "pill"}
             aria-pressed={c === pilotCase}
-            onClick={() => apply(c)}
+            onClick={() => tune({ pilotCase: c })}
           >
             {name}
           </button>
         ))}
       </div>
-      <div className="duo">
-        {inputs.map(([k, label, min, max]) => (
+      <Uplift plain />
+      <div className="duo mt-3">
+        {inputs.map(([k, label, min, max, unit]) => (
           <label key={k}>
-            {label} · {pilotCase[k]}%
+            {label} · {unit === "₹" ? "₹" + pilotCase[k] : pilotCase[k] + "%"}
             <input
               type="range"
               min={min}
               max={max}
               value={pilotCase[k]}
-              onChange={(e) => apply({ ...pilotCase, [k]: +e.target.value })}
+              onChange={(e) =>
+                tune({ pilotCase: { ...pilotCase, [k]: +e.target.value } })
+              }
             />
           </label>
         ))}
       </div>
       <p>
-        The 15% base match comes from the guide audit below. The other inputs
-        are assumptions. Open bid ₹110 CPM, deal bid {rupees(m.deal, 2)} CPM,
-        90% fill.
+        One deal matches 14% of sections and four topics match 53%, from the
+        guide audit below. The other inputs are assumptions. Open bid ₹110, deal
+        floor ₹{m.floor}, 90% fill. One deal tests the idea. It does not pay for
+        the product.
       </p>
     </div>
   );
 }
+const check = guides.flatMap((g) =>
+  g.headings.flatMap(([text, topic]) => {
+    const id = Object.keys(dealTopics).find((k) => dealTopics[+k] === topic);
+    return id === undefined
+      ? []
+      : [
+          {
+            guide: g.name,
+            text,
+            topic,
+            found: profile(text).topics.includes(+id),
+          },
+        ];
+  }),
+);
+export const labelCheck = {
+  total: check.length,
+  found: check.filter((c) => c.found).length,
+};
 export default function Evidence() {
   const s = auditSummary();
-  const cart = sampleRate(0.1, 0.12),
-    sale = sampleRate(0.03, 0.036),
-    rpm = sampleRPM(0.05);
+  const base = pilotCases.Base;
+  const expected = (base.bids / 100) * (8 / 110),
+    least = minimumLift();
   return (
     <>
       <div className="card mt-5">
         <h3>What the pilot must prove, in order</h3>
         <div className="compare">
           <div className="note">
-            <b>1. Do matched clicks convert better?</b>
+            <b>1. Does matching raise conversion?</b>
             <p>
-              Show the same Garmin ad in matched and unmatched slots. About{" "}
-              {count(cart, 100)} clicks per group detect a rise in add-to-cart
-              from 10% to 12%. Confirming sales from 3.0% to 3.6% takes about{" "}
-              {count(sale, 1000)}.
+              Show a watch ad and a shoe ad in both the watch and the shoe
+              section. Comparing all four cells cancels out slot position. About{" "}
+              {about(sampleCell(0.1, 0.12), 100)} clicks per cell detect
+              add-to-cart rising from 10% to 12% in the matching section.
             </p>
           </div>
           <div className="note">
-            <b>2. Will the buyer bid more?</b>
+            <b>2. Will the buyer accept the floor?</b>
             <p>
-              Share the result with the buyer. Continue only if its deal bid
-              beats the open bid without raising cost per sale.
+              At ₹118 Garmin needs 12.4% more conversions. Stop if the measured
+              uplift is lower. Otherwise ask the buyer to accept the deal.
             </p>
           </div>
           <div className="note">
-            <b>3. Does the publisher earn more?</b>
+            <b>3. Does the publisher earn enough more?</b>
             <p>
-              Split sessions 50/50 and compare matched slots only. About{" "}
-              {count(rpm, 1000)} matched requests per group detect a 5% RPM
-              lift. Testing every slot would dilute the effect and need about 44
-              times as many.
+              Compare watch slots with and without the deal. The model expects a{" "}
+              {(expected * 100).toFixed(1)}% lift, and{" "}
+              {(least * 100).toFixed(0)}% covers the assumed cost once four
+              deals run. Telling them apart takes about{" "}
+              {about(sampleRPM(expected - 0.02), 10000)} matched requests per
+              group.
             </p>
           </div>
         </div>
         <p>
-          80% power and 5% two-sided significance. The RPM test assumes 90%
-          fill, CPM that varies by twice its average, and 1.5 times the sample
-          for repeat visits.
+          80% power and 5% two-sided significance. Test 1 assumes both ads gain
+          equally from matching. Test 3 assumes 90% fill, CPM that varies by
+          twice its average, and 1.5 times the sample for repeat visits.
         </p>
         <Fold title="How we decide">
           <p>
-            Expand only if the entire 95% confidence interval for RPM lift on
-            matched slots is above zero, Media.net’s contribution rises and all
-            guardrails pass. Hold if fill declines more than 1 percentage point
-            or results are inconclusive. Pause at ≥10 ms added P99 or a relative
-            cost-per-sale rise above 5%. Roll back for sustained excess latency,
-            persistent buyer harm or any confirmed safety breach.
+            Expand only if the 95% confidence interval for RPM lift on matched
+            slots lies above the lift that covers measured cost, and every
+            guardrail holds. Hold if the result is unclear or fill drops more
+            than half a percentage point. Roll back for a safety breach,
+            sustained added P99 latency of 10 ms or more, or a cost per sale
+            more than 5% above target.
           </p>
         </Fold>
       </div>
       <div className="card mt-5">
         <h3>
-          Guide audit · {s.guides} public guides, {s.sections} product sections
+          Guide audit · {s.guides} running guides, {s.sections} product sections
         </h3>
         <p>
-          The median guide covers {s.medianTopics} product topics. No topic
-          fills more than {Math.round(s.largestShare)}% of a guide’s product
-          sections, so one page label misses most of them. On the {s.running}{" "}
-          running guides, watches average {Math.round(s.watchShare)}% of
-          sections.
+          The median guide covers {s.medianTopics} product topics, and its
+          largest topic fills {Math.round(s.medianLargest)}% of sections.
+          Watches fill {Math.round(s.watch)}% overall. {s.indian} guides come
+          from Indian publishers.
         </p>
-        <Fold title="See the guides">
+        <Fold title="See the guides and limits">
           <div style={{ overflowX: "auto" }}>
             <table>
               <thead>
                 <tr>
                   <th>Guide</th>
-                  <th>Product sections</th>
-                  <th>Topics</th>
-                  <th>Largest topic</th>
+                  <th>Country</th>
+                  <th>Sections</th>
+                  <th>Watch sections</th>
                 </tr>
               </thead>
               <tbody>
-                {guides.map(([name, url, n, topics, top]) => (
-                  <tr key={url}>
+                {guides.map((g) => (
+                  <tr key={g.url}>
                     <td>
-                      <a className="link" href={url} rel="noreferrer">
-                        {name}
+                      <a className="link" href={g.url} rel="noreferrer">
+                        {g.name}
                       </a>
                     </td>
-                    <td>{n}</td>
-                    <td>{topics}</td>
-                    <td>{Math.round((top / n) * 100)}%</td>
+                    <td>{g.country}</td>
+                    <td>{g.headings.length}</td>
+                    <td>
+                      {g.headings.filter(([, t]) => t === "Watches").length}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p>
-            A small sample from three searches for multi-product guides, read on
-            20 December 2026. Some pages came from stored copies. Claude grouped
-            the headings. It shows how mixed these guides are, not how common
-            they are. Sections stand in for ad slots, which were not observed.
+            Small sample from three searches for running and marathon gear, read
+            on 20 December 2026, some from stored copies. Claude assigned the
+            topics and no person has checked them. Sections stand in for ad
+            slots, which were not observed. It shows how mixed these guides are,
+            not how common they are. Left out: {dropped.join(", ")}.
           </p>
+        </Fold>
+      </div>
+      <div className="card mt-5">
+        <h3>
+          Label check · Keywords found {labelCheck.found} of {labelCheck.total}{" "}
+          real headings
+        </h3>
+        <p>
+          These headings cover watches, shoes or hydration and nutrition in the
+          audited guides. Product names such as “Garmin Forerunner 165” carry no
+          keyword, which is why the product needs a language model. Headings
+          only, without body text. The LLM topics below still need a human check
+          before anyone quotes an accuracy figure.
+        </p>
+        <Fold title="See every heading">
+          <div style={{ overflowX: "auto" }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Heading</th>
+                  <th>LLM topic</th>
+                  <th>Keywords</th>
+                </tr>
+              </thead>
+              <tbody>
+                {check.map((c, i) => (
+                  <tr key={i}>
+                    <td>
+                      {c.text}
+                      <br />
+                      <small>{c.guide}</small>
+                    </td>
+                    <td>{c.topic}</td>
+                    <td>{c.found ? "✓ Found" : "✗ Missed"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Fold>
       </div>
     </>

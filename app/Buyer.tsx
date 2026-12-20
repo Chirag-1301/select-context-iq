@@ -1,13 +1,14 @@
 import { buyerPreview, measure } from "../buyer";
-import { buyerModes, deals } from "../engine";
-import { set, useDecision } from "./store";
+import Link from "next/link";
+import { buyerModes, dealTerms } from "../engine";
+import { set, tune, useDecision } from "./store";
 import { Fold, Uplift } from "./controls";
 export default function Buyer() {
   const { a, d, market, events } = useDecision();
   const preview = buyerPreview(a, d, market, "pilot-" + (events.length + 1));
   const { event, request, response, reason, result } = preview;
   const stats = measure(events);
-  const terms = d.offer && deals[d.offer.id];
+  const terms = d.offer && dealTerms(d.offer.id, d.offer.floor, market.uplift);
   return (
     <section className="card my-4 buyer">
       <small>
@@ -19,7 +20,7 @@ export default function Buyer() {
           : "No deal offered for this slot"}
       </h2>
       <p>
-        The curator sets the deal rule. The publisher supplies slot{" "}
+        The curator sets the topic and floor price. The publisher supplies slot{" "}
         <b>{d.section.key}</b>. The ad server checks the section label, page
         safety and buyer access. The DSP chooses whether to bid. Page-level
         demand stays in the auction either way.
@@ -30,9 +31,7 @@ export default function Buyer() {
             Buyer path
             <select
               value={market.mode}
-              onChange={(e) =>
-                set({ market: { ...market, mode: +e.target.value } })
-              }
+              onChange={(e) => tune({ market: { mode: +e.target.value } })}
             >
               {buyerModes.map((name, i) => (
                 <option key={name} value={i}>
@@ -49,17 +48,17 @@ export default function Buyer() {
               : "unavailable"}{" "}
             · {reason} ·{" "}
             {event.bid && d.offer
-              ? "Deal bid ₹" + d.offer.expected.toFixed(2) + " CPM"
+              ? "Deal pays ₹" + d.offer.floor + " CPM"
               : "No deal bid"}
           </p>
           <b className="link">{result}</b>
           {terms && d.offer && (
             <p>
-              Why the buyer pays more · ₹{terms.cpa} target cost per sale ×{" "}
-              {(terms.cvr * 100).toFixed(1)}% conversion = ₹
-              {(terms.cpa * terms.cvr).toFixed(2)} per click. With{" "}
-              {market.uplift}% more conversions, the same cost per sale supports
-              ₹{d.offer.bid.toFixed(2)}.
+              Why the buyer accepts · It can afford ₹{terms.worth.toFixed(2)}{" "}
+              CPM at {market.uplift}% uplift and pays the ₹{d.offer.floor}{" "}
+              floor. Cost per sale is ₹{terms.costPerSale.toFixed(0)} against a
+              ₹{terms.target} target.{" "}
+              <Link href="/deals/">Change the floor</Link>
             </p>
           )}
         </div>
