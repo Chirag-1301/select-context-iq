@@ -292,6 +292,8 @@ const { chromium } = require("playwright"),
     await click("Skip");
     await winners(["Nike", "Nike"], 1);
     await click("Reset demo");
+    await click("Integration");
+    await p.getByText("Run pipeline").waitFor({ timeout: 30000 });
     await click("Deal builder");
     await p.getByText(/Both sides gain/).waitFor({ timeout: 30000 });
     await shot("deal-builder");

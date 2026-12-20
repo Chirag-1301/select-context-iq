@@ -9,7 +9,12 @@ import { reset, autoTour, startTour, useStore } from "./store";
 import Simulator from "./Simulator";
 import { Flow, Performance } from "./Views";
 import Deals from "./Deals";
-const paths = ["", "deals/", "performance/"];
+const pages = [
+  ["simulator", "Simulator", "/"],
+  ["deals", "Deal builder", "/deals/"],
+  ["how-it-works", "Integration", "/how-it-works/"],
+  ["performance", "Performance", "/performance/"],
+];
 export default function App({ route }: { route: string }) {
   const [menu, M] = useState(false);
   const router = useRouter(),
@@ -64,10 +69,10 @@ export default function App({ route }: { route: string }) {
             {menu ? <X /> : <Menu />}
           </button>
           <div className={"links " + (menu ? "open" : "")}>
-            {["Simulator", "Deal builder", "Performance"].map((n, i) => (
-              <Link key={n} href={"/" + paths[i]} onClick={() => M(false)}>
-                {(view === "performance" ? 2 : view === "deals" ? 1 : 0) ===
-                  i && <motion.div layoutId="active" className="active" />}
+            {pages.map(([id, n, href]) => (
+              <Link key={n} href={href} onClick={() => M(false)}>
+                {(pages.some(([x]) => x === view) ? view : "simulator") ===
+                  id && <motion.div layoutId="active" className="active" />}
                 <span>{n}</span>
               </Link>
             ))}
